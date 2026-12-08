@@ -193,3 +193,35 @@ Phase 1 × Phase 2：版本统一在迁移修复之前完成，
 ---
 
 *本文档为执行前分析记录，随改造过程应持续更新（尤其 Phase 1 真机验证结果、YamlDotNet 兼容性结论）。*
+
+---
+
+## 九、执行记录（2026-12-08）
+
+### Phase 1 完成 ✅（commit `fe3c25b`）
+
+- core/src 原子同步升 `net10.0`，web/tests 本就 net10.0，**四项目统一 net10.0**。
+- 版本统一触发 .NET 10 WinForms 新分析器 **WFO1000**（6 个自定义属性缺设计器序列化配置），已用 `[DesignerSerializationVisibility(Hidden)]` 正确修复（非抑制）。
+- 编译：**0 警告 0 错误**，EXITCODE=0。
+- 环境结论：本地 SDK 11 能编 net10.0（自带 targeting pack），无需单独装 SDK 10。
+
+### Phase 2 完成 ✅（commit `2b2dff6`）
+
+- 迁移 5 处修复到 src/：LogStore 加锁、SetScalar 修正、AutomaticDelay 删除、Log Timer 预创建、`_github` 复用（core 加 `SetToken` + `_token` 去 readonly，适配 IDisposable 版结构）。
+- 测试套件 **6 组全部通过**（EXITCODE=0）：Core 回归、Web 状态/调度、subs-check 回环、连接加密/重启、发现批处理、Checker YAML 保留。
+
+### Phase 4 部分完成 ✅
+
+- 版本号 `0.0.1` → `1.0.0`（`src/ProxyNodeHub.csproj`）。
+- 编译：0 警告 0 错误。
+
+### 对 Docker 判断的修正
+
+执行中核查 `.github/workflows/build.yml` 发现：**Docker Hub 发布逻辑已由社区写好**（第 99-121 行，含 login/tag/push、SHA+latest 双标签），只差用户在 GitHub 配 `DOCKERHUB_USERNAME`（variable）和 `DOCKERHUB_TOKEN`（secret）。**真正缺的只有 arm64 多架构**（当前仅 `--platform linux/amd64`），对"x86 服务器跑 Web 管理台"的受众而言非必需。
+
+### 剩余待办（需用户决策/操作）
+
+1. **真机验证**：Phase 1 的 WinForms net10 兼容性需桌面版真机跑一次（编译通过 ≠ 运行时无问题）。
+2. **Docker Hub Secret**：用户在 GitHub 仓库 Settings 配 `DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`。
+3. **arm64 多架构**（可选）：改 build.yml 用 buildx，受众若无需 ARM 可跳过。
+4. **push + Release**：本分支 `upgrade/merge-and-docker` 需推回 GitHub、开 PR 合并、打 tag 发 Release。
