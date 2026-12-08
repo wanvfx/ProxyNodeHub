@@ -134,7 +134,7 @@ try
         github.FailedDownloads == 0, "Raw 404 is normal and must not try another branch");
     Check(KnownRepoLoader.GetKnownLinks("Pawdroid/Free-servers", "master").All(l => l.Url.Contains("/master/")) &&
         KnownRepoLoader.GetKnownLinks("Pawdroid/Free-servers", "master").Count > 0, "Known mappings use actual branch");
-    foreach (var url in new[] { "http://raw.githubusercontent.com/a/b/main/sub", "https://192.168.31.122/sub",
+    foreach (var url in new[] { "http://raw.githubusercontent.com/a/b/main/sub", "https://192.168.1.100/sub",
         "https://127.0.0.1/sub", "https://[::1]/sub", "https://raw.githubusercontent.com.evil.invalid/sub",
         "https://raw.githubusercontent.com@127.0.0.1/sub", "https://user@raw.githubusercontent.com/a/b/main/sub",
         "https://raw.githubusercontent.com:444/a/b/main/sub", "https://raw.githubusercontent.com/a/b/main/sub?secret=x" })

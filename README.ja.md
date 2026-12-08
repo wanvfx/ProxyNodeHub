@@ -102,15 +102,15 @@ docker pull zoyayaya/proxynodehub:latest
 
 `latest` は直近にプッシュされたイメージを指し、必ずしも GitHub の現在のコミットと一致するとは限りません。本番環境で固定してアップグレードする場合は `sha-<full-commit>` を使ってください。ローカルでビルドする場合は、リポジトリのルートで `docker build -t proxynodehub:local .` を実行し、以下のイメージ名をそのタグに置き換えてください。サービスをビルドするのはルートの `Dockerfile` で、`tests/Dockerfile` ではありません。
 
-この例では `192.168.31.122` と `/mnt/usb1-1/proxynodehub` を使っています。アドレスとパスはお使いのホストに合わせて変更してください。永続データは `/script` の外に置いてください。ディレクトリとパスワードファイルは、既存のパスワードを上書きしないように、最初に一度だけ用意します。
+この例では `192.168.1.100` と `/mnt/data/proxynodehub` を使っています。アドレスとパスはお使いのホストに合わせて変更してください。永続データは `/script` の外に置いてください。ディレクトリとパスワードファイルは、既存のパスワードを上書きしないように、最初に一度だけ用意します。
 
 ```sh
-mkdir -p /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-test -e /mnt/usb1-1/proxynodehub/secrets/admin-password || \
-  (umask 077; openssl rand -base64 -out /mnt/usb1-1/proxynodehub/secrets/admin-password 32)
-chown -R 1654:1654 /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-chmod 750 /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-chmod 600 /mnt/usb1-1/proxynodehub/secrets/admin-password
+mkdir -p /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+test -e /mnt/data/proxynodehub/secrets/admin-password || \
+  (umask 077; openssl rand -base64 -out /mnt/data/proxynodehub/secrets/admin-password 32)
+chown -R 1654:1654 /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+chmod 750 /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+chmod 600 /mnt/data/proxynodehub/secrets/admin-password
 ```
 
 コンテナを起動します。同じ名前のコンテナがすでにある場合は、古いほうの書き込みを止め、データを保全してから作り直してください。
@@ -122,17 +122,17 @@ docker run -d \
   --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --cpus 1 --pids-limit 128 \
   --log-opt max-size=5m --log-opt max-file=2 \
-  -p 192.168.31.122:8388:8080 \
+  -p 192.168.1.100:8388:8080 \
   -p 172.17.0.1:8388:8080 \
   -e ADMIN_PASSWORD_FILE=/run/secrets/admin-password \
   -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
   -e REFRESH_HOURS=6 -e REPO_COUNT=10 -e INACTIVE_DAYS=7 -e AUTO_REFRESH=true \
-  -v /mnt/usb1-1/proxynodehub/data:/data \
-  -v /mnt/usb1-1/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
+  -v /mnt/data/proxynodehub/data:/data \
+  -v /mnt/data/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
   zoyayaya/proxynodehub:latest
 ```
 
-`http://192.168.31.122:8388` を開きます。2 つ目のポートバインドは、既存のチェッカーが使う Docker ブリッジのフィードアドレスを維持するためのものです。ほかのホストでは、これらのアドレスを調整してください。この HTTP エンドポイントをインターネットに公開しないでください。信頼できないネットワークでは、信頼できる HTTPS リバースプロキシを使ってください。管理 API は、Cookie 認証、CSRF 対策、ログインのレート制限で保護されています。GitHub トークンはサーバー側でのみ使われ、ブラウザの状態に含まれることも、サブスクリプションのソースに送られることもありません。
+`http://192.168.1.100:8388` を開きます。2 つ目のポートバインドは、既存のチェッカーが使う Docker ブリッジのフィードアドレスを維持するためのものです。ほかのホストでは、これらのアドレスを調整してください。この HTTP エンドポイントをインターネットに公開しないでください。信頼できないネットワークでは、信頼できる HTTPS リバースプロキシを使ってください。管理 API は、Cookie 認証、CSRF 対策、ログインのレート制限で保護されています。GitHub トークンはサーバー側でのみ使われ、ブラウザの状態に含まれることも、サブスクリプションのソースに送られることもありません。
 
 サーバー側のファイルに保存されたパスワードでログインしてください。パスワードをチャットで共有したり、コミットしたりしないでください。`ADMIN_PASSWORD_FILE` の代わりに、ホストの環境変数から `ADMIN_PASSWORD`（12〜1024 文字）を渡すこともできます。両方を設定しないでください。パスワードファイルは UID 1654 から読み取れる必要があります。
 
@@ -144,7 +144,7 @@ docker run -d \
 
 GitHub Token とチェッカーの接続は、コンテナを作り直さなくても「服务设置」でオンラインで設定できます。それぞれの接続では、Web での上書き、環境変数の既定値、無効化のいずれかを明示的に使います。無効化した場合に、環境変数の認証情報へフォールバックすることはありません。保存したシークレットは書き込み専用で、ブラウザに保存されることはありません。チェッカーのアドレスを変更するには、新しいキーが必要です。GitHub の変更は次回の実行から適用されます。保存しても、ネットワークへの到達確認やタスクの開始は行われません。環境変数そのものや管理者パスワードを変更するには、引き続きコンテナの更新が必要です。新しい管理者パスワードを設定すると、古いセッションは無効になります。
 
-チェッカー向けの任意の環境変数の既定値は、`SUBSCHECK_API_URL=http://192.168.31.122:8199`、`SUBSCHECK_API_KEY`、そしてブラウザ向けの `SUBSCHECK_WEB_URL=http://192.168.31.122:8199/admin` です。固定のプロトコルルートで、ステータスと結果、開始と停止、秘匿化したログ、バージョン、許可リストに載ったパラメーターの編集、ソースの明示的な追加、既存の Clash/Mihomo/Base64 の成果物のダウンロードを提供します。手動で追加した非公開のソースが公開フィードに入ることはありません。生の YAML はサーバーに残り、関係のないフィールドや未知のキーはそのまま保持されます。上流には compare-and-swap の API がないため、別の管理パネルで同時に編集しないでください。変更の中には、チェッカーの管理者による再起動が必要なものもあります。設定の全体、プロセスの管理、アップグレードは引き続き独立したチェッカー側で行い、Docker ソケットはマウントしません。
+チェッカー向けの任意の環境変数の既定値は、`SUBSCHECK_API_URL=http://192.168.1.100:8199`、`SUBSCHECK_API_KEY`、そしてブラウザ向けの `SUBSCHECK_WEB_URL=http://192.168.1.100:8199/admin` です。固定のプロトコルルートで、ステータスと結果、開始と停止、秘匿化したログ、バージョン、許可リストに載ったパラメーターの編集、ソースの明示的な追加、既存の Clash/Mihomo/Base64 の成果物のダウンロードを提供します。手動で追加した非公開のソースが公開フィードに入ることはありません。生の YAML はサーバーに残り、関係のないフィールドや未知のキーはそのまま保持されます。上流には compare-and-swap の API がないため、別の管理パネルで同時に編集しないでください。変更の中には、チェッカーの管理者による再起動が必要なものもあります。設定の全体、プロセスの管理、アップグレードは引き続き独立したチェッカー側で行い、Docker ソケットはマウントしません。
 
 検出には、数値による絞り込み、双方向の並べ替え、絞り込みをまたいだ選択、コピー・お気に入り・再チェックの一括操作、範囲を指定したエクスポートが含まれます。ブラウザに保存されるのは、機密性のない表示設定だけです。明示的な探索では、最近の検索やお気に入りの除外を適用してソースを統合し、通常の検出ではスナップショット全体の意味を保ちます。固定ミラーに GitHub トークンが送られることはありません。実行ごとのログのダウンロードや消去、検索の記録の管理を行っても、スケジュールのタイムスタンプは保たれます。根拠や、真似すべきでないデスクトップ版の制限については、[機能の比較と設計](docs/web-parity.md)を参照してください。
 

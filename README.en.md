@@ -102,15 +102,15 @@ docker pull zoyayaya/proxynodehub:latest
 
 `latest` means the most recently pushed image, not necessarily the current GitHub commit. Prefer `sha-<full-commit>` for pinned production upgrades. To build locally instead, run `docker build -t proxynodehub:local .` at the repository root and substitute that tag below. The root `Dockerfile` builds the service; `tests/Dockerfile` does not.
 
-The example uses `192.168.31.122` and `/mnt/usb1-1/proxynodehub`; adapt addresses and paths for your host. Keep persistent data outside `/script`. Prepare the directories and password file once, without overwriting an existing password:
+The example uses `192.168.1.100` and `/mnt/data/proxynodehub`; adapt addresses and paths for your host. Keep persistent data outside `/script`. Prepare the directories and password file once, without overwriting an existing password:
 
 ```sh
-mkdir -p /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-test -e /mnt/usb1-1/proxynodehub/secrets/admin-password || \
-  (umask 077; openssl rand -base64 -out /mnt/usb1-1/proxynodehub/secrets/admin-password 32)
-chown -R 1654:1654 /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-chmod 750 /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-chmod 600 /mnt/usb1-1/proxynodehub/secrets/admin-password
+mkdir -p /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+test -e /mnt/data/proxynodehub/secrets/admin-password || \
+  (umask 077; openssl rand -base64 -out /mnt/data/proxynodehub/secrets/admin-password 32)
+chown -R 1654:1654 /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+chmod 750 /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+chmod 600 /mnt/data/proxynodehub/secrets/admin-password
 ```
 
 Start the container. If that name already exists, stop the old writer and preserve its data before recreating it:
@@ -122,17 +122,17 @@ docker run -d \
   --cap-drop ALL --security-opt no-new-privileges \
   --memory 512m --cpus 1 --pids-limit 128 \
   --log-opt max-size=5m --log-opt max-file=2 \
-  -p 192.168.31.122:8388:8080 \
+  -p 192.168.1.100:8388:8080 \
   -p 172.17.0.1:8388:8080 \
   -e ADMIN_PASSWORD_FILE=/run/secrets/admin-password \
   -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
   -e REFRESH_HOURS=6 -e REPO_COUNT=10 -e INACTIVE_DAYS=7 -e AUTO_REFRESH=true \
-  -v /mnt/usb1-1/proxynodehub/data:/data \
-  -v /mnt/usb1-1/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
+  -v /mnt/data/proxynodehub/data:/data \
+  -v /mnt/data/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
   zoyayaya/proxynodehub:latest
 ```
 
-Open `http://192.168.31.122:8388`. The second port binding preserves the existing checker's Docker-bridge feed address; adjust these addresses for other hosts. Do not expose this HTTP endpoint to the Internet; use a trusted HTTPS reverse proxy for untrusted networks. Cookie authentication, CSRF protection and login rate limiting protect management APIs. GitHub tokens are server-only and never included in browser state or sent to subscription sources.
+Open `http://192.168.1.100:8388`. The second port binding preserves the existing checker's Docker-bridge feed address; adjust these addresses for other hosts. Do not expose this HTTP endpoint to the Internet; use a trusted HTTPS reverse proxy for untrusted networks. Cookie authentication, CSRF protection and login rate limiting protect management APIs. GitHub tokens are server-only and never included in browser state or sent to subscription sources.
 
 Log in with the password stored in the server-side file; do not share it in chat or commit it. Alternatively, supply `ADMIN_PASSWORD` from the host environment (12–1024 characters) instead of `ADMIN_PASSWORD_FILE`; do not set both. The password file must be readable by UID1654.
 
@@ -144,7 +144,7 @@ On a fresh volume discovery starts immediately. Subsequent runs begin six hours 
 
 Configure GitHub Token and checker connections online under Service Settings, without recreating the container. Each connection explicitly uses a Web override, environment defaults, or disabled mode. Disabled never falls back to environment credentials. Stored secrets are write-only and never persisted in the browser; changing the checker address requires a new key. GitHub changes apply to the next run. Saving does not validate network access or start a task. Updating environment variables themselves or the administrator password still requires updating the container; a new administrator password invalidates old sessions.
 
-Optional checker environment defaults are `SUBSCHECK_API_URL=http://192.168.31.122:8199`, `SUBSCHECK_API_KEY` and browser-facing `SUBSCHECK_WEB_URL=http://192.168.31.122:8199/admin`. Fixed protocol routes provide status/results, start/stop, redacted logs, version, allowlisted parameter editing, explicit source append, and existing Clash/Mihomo/Base64 artifact downloads. Private manual sources never enter the public feed. Raw YAML stays on the server; unrelated fields and unknown keys are preserved verbatim. The upstream has no compare-and-swap API: do not edit concurrently in another admin panel. Some changes still require the checker administrator to restart it. Full configuration, process management and upgrades remain with the independent checker; no Docker socket is mounted.
+Optional checker environment defaults are `SUBSCHECK_API_URL=http://192.168.1.100:8199`, `SUBSCHECK_API_KEY` and browser-facing `SUBSCHECK_WEB_URL=http://192.168.1.100:8199/admin`. Fixed protocol routes provide status/results, start/stop, redacted logs, version, allowlisted parameter editing, explicit source append, and existing Clash/Mihomo/Base64 artifact downloads. Private manual sources never enter the public feed. Raw YAML stays on the server; unrelated fields and unknown keys are preserved verbatim. The upstream has no compare-and-swap API: do not edit concurrently in another admin panel. Some changes still require the checker administrator to restart it. Full configuration, process management and upgrades remain with the independent checker; no Docker socket is mounted.
 
 Discovery includes numeric filtering, bidirectional sorting, cross-filter selection, batch copying/favorites/rechecks and scoped exports. Only non-sensitive display preferences are saved in the browser. Explicit exploration applies recent-search/favorite exclusions and merges sources; ordinary discovery keeps full-snapshot semantics. Fixed mirrors never receive GitHub tokens. Per-run log download/cleanup and search-memory management preserve scheduling timestamps. See the [capability comparison and design](docs/web-parity.md) for evidence and desktop limitations that should not be copied.
 

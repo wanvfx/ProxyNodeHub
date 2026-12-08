@@ -112,7 +112,7 @@ if (typeof document === "undefined") {
     assert.equal(safeExternalUrl("https://user:password@example.test/"), null);
     assert.equal(safeExternalUrl("/relative"), null);
     assert.equal(safeExternalUrl("https://github.com/a/b"), "https://github.com/a/b");
-    assert.equal(safeExternalUrl("http://192.168.31.122:8199"), "http://192.168.31.122:8199/");
+    assert.equal(safeExternalUrl("http://192.168.1.100:8199"), "http://192.168.1.100:8199/");
     const source = [
       { fullName: "b/Repo", description: "节点来源", score: 30, totalNodes: 20, stars: 5, commitsLast7Days: 14, ageDays: 200, daysInactive: 6, processingType: "B", links: [{}, {}], lastPush: "2026-10-01T00:00:00Z" },
       { fullName: "a/Repo", description: null, score: 90, totalNodes: 10, stars: 1, commitsLast7Days: 7, ageDays: 100, daysInactive: 4, processingType: "A", links: [{}], lastPush: "2026-10-03T00:00:00Z" },

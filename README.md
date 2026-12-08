@@ -104,15 +104,15 @@ docker pull zoyayaya/proxynodehub:latest
 
 `latest` 指向最近一次成功推送的镜像，不保证等于 GitHub 当前提交；生产升级建议使用 `sha-<完整提交>` 固定版本。仅需自行构建时，在源码根目录执行 `docker build -t proxynodehub:local .`，并将下方镜像名替换为该本地标签。服务使用根目录 `Dockerfile`，`tests/Dockerfile` 不是服务镜像。
 
-以下以 `192.168.31.122` 和 `/mnt/usb1-1/proxynodehub` 为例；其他主机请替换地址与路径，不使用 `/script` 存放数据。首次准备持久化目录和管理员密码文件（只执行一次，不覆盖已有密码）：
+以下以 `192.168.1.100` 和 `/mnt/data/proxynodehub` 为例；其他主机请替换地址与路径，不使用 `/script` 存放数据。首次准备持久化目录和管理员密码文件（只执行一次，不覆盖已有密码）：
 
 ```sh
-mkdir -p /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-test -e /mnt/usb1-1/proxynodehub/secrets/admin-password || \
-  (umask 077; openssl rand -base64 -out /mnt/usb1-1/proxynodehub/secrets/admin-password 32)
-chown -R 1654:1654 /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-chmod 750 /mnt/usb1-1/proxynodehub/data /mnt/usb1-1/proxynodehub/secrets
-chmod 600 /mnt/usb1-1/proxynodehub/secrets/admin-password
+mkdir -p /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+test -e /mnt/data/proxynodehub/secrets/admin-password || \
+  (umask 077; openssl rand -base64 -out /mnt/data/proxynodehub/secrets/admin-password 32)
+chown -R 1654:1654 /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+chmod 750 /mnt/data/proxynodehub/data /mnt/data/proxynodehub/secrets
+chmod 600 /mnt/data/proxynodehub/secrets/admin-password
 ```
 
 完整启动命令（已有同名容器时先停止并保留其数据；不要直接重复创建）：
@@ -127,7 +127,7 @@ docker run -d \
   --security-opt no-new-privileges \
   --memory 512m --cpus 1 --pids-limit 128 \
   --log-opt max-size=5m --log-opt max-file=2 \
-  -p 192.168.31.122:8388:8080 \
+  -p 192.168.1.100:8388:8080 \
   -p 172.17.0.1:8388:8080 \
   -e ADMIN_PASSWORD_FILE=/run/secrets/admin-password \
   -e GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
@@ -135,12 +135,12 @@ docker run -d \
   -e REPO_COUNT=10 \
   -e INACTIVE_DAYS=7 \
   -e AUTO_REFRESH=true \
-  -v /mnt/usb1-1/proxynodehub/data:/data \
-  -v /mnt/usb1-1/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
+  -v /mnt/data/proxynodehub/data:/data \
+  -v /mnt/data/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
   zoyayaya/proxynodehub:latest
 ```
 
-Web 地址：`http://192.168.31.122:8388`。管理员可自行在服务器安全查看上述密码文件后登录，不要把密码发到聊天或提交 Git。也支持直接 `-e ADMIN_PASSWORD` 从宿主环境传入至少12位密码；与 `ADMIN_PASSWORD_FILE` 二选一。
+Web 地址：`http://192.168.1.100:8388`。管理员可自行在服务器安全查看上述密码文件后登录，不要把密码发到聊天或提交 Git。也支持直接 `-e ADMIN_PASSWORD` 从宿主环境传入至少12位密码；与 `ADMIN_PASSWORD_FILE` 二选一。
 
 `172.17.0.1` 是此服务器的默认 Docker 网桥地址，第二个端口绑定保留已有 subs-check 清单地址；其他机器须按实际网桥调整或去掉。不要绑定到公网。HTTP 内网登录不加密，跨不可信网络必须另加 HTTPS 反向代理。Web 无任意 URL 抓取入口，订阅抓取限定公开来源且不跟随重定向。
 
@@ -184,9 +184,9 @@ sub-urls-remote:
 清单接入不需要 API Key，也不需要重建 `subs-check` 镜像。要在本 Web 内管理检测器，可直接在服务设置中填写连接，或创建容器时另加环境默认值：
 
 ```sh
--e SUBSCHECK_API_URL=http://192.168.31.122:8199 \
+-e SUBSCHECK_API_URL=http://192.168.1.100:8199 \
 -e SUBSCHECK_API_KEY \
--e SUBSCHECK_WEB_URL=http://192.168.31.122:8199/admin
+-e SUBSCHECK_WEB_URL=http://192.168.1.100:8199/admin
 ```
 
 使用环境配置时，预先将检测器 API Key 放入宿主的同名环境变量。Web通过固定协议提供状态、结果、开始/停止、脱敏日志和版本；支持无凭据参数白名单编辑、来源显式追加，以及原检测器生成的Clash/Mihomo/Base64下载。手动私密来源不会进入公开清单。原始YAML只留在服务端合并，不回传浏览器，未改字段及未知键原文保留。上游没有CAS，不要同时在其他管理台编辑；端口等参数可能仍需管理员重启检测器。完整配置、进程和升级由独立检测器管理，不挂Docker socket，也不从结果重建凭据。环境变量可被Docker管理员查看，须保护宿主权限。
