@@ -61,7 +61,7 @@ This fork retains the Windows client and adds a Docker Web workspace for always-
 | Edition | Intended use | Implementation |
 |---|---|---|
 | Windows client | Local discovery, export and local checker-kernel management | `src/`, WinForms / .NET 10 |
-| Docker Web | Shared LAN workspace, scheduled discovery and centralized results | `web/`, ASP.NET Core / .NET 10; CI currently publishes `linux/amd64` |
+| Docker Web | Shared LAN workspace, scheduled discovery and centralized results | `web/`, ASP.NET Core / .NET 10; CI currently publishes `linux/amd64` and `linux/arm64` |
 | Shared core | GitHub search, scoring, subscription discovery, parsing and learning | `core/`, reused by both hosts |
 
 Six pages cover discovery, favorites, subscription checking, run history, learned paths and service settings. Web supports filtering/sorting, batch favorites/rechecks, scoped exports, online GitHub Token and checker configuration, and persistent scheduling. Custom-styled dropdowns, checkboxes and confirmation dialogs match the warm-paper palette while retaining semantic HTML and keyboard operation.
@@ -70,7 +70,7 @@ subs-check is an **optional, separate service**, not bundled into this image. Di
 
 Web is not fully equivalent to the desktop client: local kernel installation/upgrades, full checker YAML editing and per-run historical reinjection are not replicated. See the [full capability review](docs/web-parity-review.md); opening another admin UI does not count as an integrated Web feature.
 
-The image supports `linux/amd64` and includes the .NET 10 runtime; no host runtime is required. ARM64 images are not currently published.
+The image supports `linux/amd64` and `linux/arm64` and includes the .NET 10 runtime; no host runtime is required.
 
 ### Web screenshots (mock data)
 
@@ -152,7 +152,7 @@ Before upgrading, record the current image digest and runtime settings. Preserve
 
 ### GitHub Actions
 
-The workflow tests Core/Web and the frontend, publishes a Windows artifact, builds a Linux amd64 image and performs HTTP/restart checks. Only that tested image is pushed to Docker Hub. Pull requests and manual builds on other branches never publish images. Enable Actions and configure these under Settings → Secrets and variables → Actions:
+The workflow tests Core/Web and the frontend, publishes a Windows artifact, builds Linux amd64/arm64 images and performs HTTP/restart checks. Only that tested image is pushed to Docker Hub. Pull requests and manual builds on other branches never publish images. Enable Actions and configure these under Settings → Secrets and variables → Actions:
 
 | Name | Location | Value |
 |---|---|---|

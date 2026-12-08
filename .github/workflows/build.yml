@@ -69,7 +69,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build Linux amd64 image
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build Linux amd64 image (local integration test)
         run: >-
           docker build --platform linux/amd64
           --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
@@ -96,7 +100,7 @@ jobs:
           docker restart proxynodehub-ci
           wait_ready
           node tests/http-smoke.mjs
-      - name: Publish tested image to Docker Hub
+      - name: Publish tested multi-arch image to Docker Hub
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
         shell: bash
         env:
@@ -108,16 +112,20 @@ jobs:
           : "${DOCKERHUB_TOKEN:?Set the DOCKERHUB_TOKEN repository secret}"
           image="$DOCKERHUB_USERNAME/proxynodehub"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          docker tag proxynodehub:ci "$image:sha-$GITHUB_SHA"
-          docker push "$image:sha-$GITHUB_SHA"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
           else
             tag=latest
           fi
-          docker tag proxynodehub:ci "$image:$tag"
-          docker push "$image:$tag"
-          printf 'Published `%s:sha-%s` and `%s:%s` after all tests passed.\n' \
+          # 多架构一次构建并推送：linux/amd64 + linux/arm64 共享同一 manifest
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image:sha-$GITHUB_SHA" \
+            --tag "$image:$tag" \
+            --push .
+          printf 'Published `%s:sha-%s` and `%s:%s` (linux/amd64, linux/arm64) after all tests passed.\n' \
             "$image" "$GITHUB_SHA" "$image" "$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Cleanup
         if: always()

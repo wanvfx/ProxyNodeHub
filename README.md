@@ -63,7 +63,7 @@ GitHub Token 是可选项。桌面端当前将其明文保存在 EXE 同目录�
 | 版本 | 适用场景 | 实现与运行方式 |
 |---|---|---|
 | Windows 客户端 | 在本机搜索、导出和管理本地测速内核 | `src/`，WinForms / .NET 10 |
-| Docker Web | 内网多台设备访问同一工作台，后台定时发现和集中保存结果 | `web/`，ASP.NET Core / .NET 10；当前 CI 镜像为 `linux/amd64` |
+| Docker Web | 内网多台设备访问同一工作台，后台定时发现和集中保存结果 | `web/`，ASP.NET Core / .NET 10；当前 CI 镜像为 `linux/amd64` 与 `linux/arm64` |
 | 共享核心 | GitHub 搜索、仓库评分、订阅探测、解析和学习 | `core/`，两端复用，不另维护一套发现逻辑 |
 
 Web 提供六个入口：发现仓库、我的收藏、订阅检测、运行记录、学习记录和服务设置。支持筛选排序、批量收藏/重检、按范围导出、在线配置 GitHub Token 与检测器连接，以及持久化发现计划。下拉框、复选框和确认框采用与暖纸底、墨色文字相配的自设计样式，同时保留语义 HTML 和键盘操作。
@@ -72,7 +72,7 @@ subs-check 是**可选的独立检测服务**，不打包在本镜像内。不�
 
 Web 与客户端并非全部功能相同：本机内核安装/升级、完整检测 YAML 编辑、按轮历史回灌等没有原样迁入 Web。已覆盖能力与差异见 [完整复核](docs/web-parity-review.md)，不把跳转外部管理台算作 Web 已实现。
 
-当前镜像支持 `linux/amd64`，内置 .NET 10 运行时；宿主无需安装 .NET，尚未发布 ARM64 镜像。
+当前镜像支持 `linux/amd64` 与 `linux/arm64`，内置 .NET 10 运行时；宿主无需安装 .NET。
 
 ### Web 界面预览（mock 数据）
 
@@ -193,7 +193,7 @@ sub-urls-remote:
 
 ### GitHub Actions 与镜像发布
 
-`.github/workflows/build.yml` 对 PR、main/master 推送及手动运行执行核心/Web回归、前端检查、Windows客户端发布、Linux amd64 Docker构建和HTTP/重启冒烟。全部通过后才将同一测试镜像推送 Docker Hub；不重新构建待发布镜像。PR及其他分支的手动构建不发布。
+`.github/workflows/build.yml` 对 PR、main/master 推送及手动运行执行核心/Web回归、前端检查、Windows客户端发布、Linux amd64/arm64 Docker 构建和HTTP/重启冒烟。全部通过后才将同一测试镜像推送 Docker Hub；不重新构建待发布镜像。PR及其他分支的手动构建不发布。
 
 在 fork 的 Actions 启用工作流，并在 Settings → Secrets and variables → Actions 分别配置：
 
