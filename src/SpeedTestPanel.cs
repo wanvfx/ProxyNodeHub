@@ -660,6 +660,7 @@ public sealed class SpeedTestPanel : UserControl
             LogLine($"[ProxyNodeHub] 内核 {rel.Version} 安装完成（SHA256 已校验）", Theme.Live);
             SetState("● 内核就绪", Theme.Live);
             SubCheckKernel.RemoveBackup();
+            RefreshKernelButton();
             return true;
         }
         catch (Exception ex)
@@ -708,6 +709,7 @@ public sealed class SpeedTestPanel : UserControl
             LogLine("[ProxyNodeHub] 内核已从本地 zip 安装（未做 SHA256 校验，请确认来源可信）", Theme.Ochre);
             SetState("● 内核就绪", Theme.Ochre);
             SubCheckKernel.RemoveBackup();
+            RefreshKernelButton();
             return true;
         }
         catch (Exception ex)

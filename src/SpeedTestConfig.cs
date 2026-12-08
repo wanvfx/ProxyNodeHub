@@ -33,7 +33,9 @@ public static class SpeedTestConfig
     {
         get
         {
-            try { return Path.Combine(Application.UserAppDataPath, "subcheck"); }
+            // 用固定路径而非 Application.UserAppDataPath：后者含版本号，
+            // 升级版本会把内核/配置/历史“搬”到新目录导致丢失。
+            try { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub", "subcheck"); }
             catch { return Path.Combine(Path.GetTempPath(), "ProxyNodeHub", "subcheck"); }
         }
     }
