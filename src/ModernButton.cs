@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -10,10 +11,14 @@ namespace ProxyNodeHub;
 /// </summary>
 public class ModernButton : Control
 {
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color BaseColor { get; set; } = Theme.Stamp;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int CornerRadius { get; set; } = 2;
 
     /// <summary>描边样式 (次级操作): 墨色细边 + 墨色文字, hover 反白</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Ghost { get; set; }
 
     private bool _hover, _pressed;

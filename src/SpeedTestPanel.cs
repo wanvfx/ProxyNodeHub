@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -29,9 +30,11 @@ public sealed class SpeedTestPanel : UserControl
 
     // ── 主窗体注入 ──
     /// <summary>当前应测的订阅及其来源仓库。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Func<List<SubSource>>? GetSubSources { get; set; }
 
     /// <summary>一轮完成后回调（携带更新的仓库数）。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Action<int>? OnRoundApplied { get; set; }
 
     /// <summary>内核输出的单行日志。颜色已按 WARN/ERROR 分级。</summary>
@@ -720,6 +723,7 @@ public sealed class SpeedTestPanel : UserControl
     }
 
     /// <summary>内核下载/查询走的最快 GitHub 镜像。由主窗体提供；未提供则直连。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Func<string, string>? KernelProxy { get; set; }
 
     private string WithProxy(string url)
