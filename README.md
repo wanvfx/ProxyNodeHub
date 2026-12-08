@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # ProxyNodeHub
 
@@ -96,10 +96,10 @@ Web 与客户端并非全部功能相同：本机内核安装/升级、完整检
 
 ### 拉取镜像与启动
 
-使用 [Docker Hub 镜像](https://hub.docker.com/r/helloworldz1024/proxynodehub)，无需在服务器克隆源码或安装 .NET。先确认目标提交的 [Actions](https://github.com/goodnightzsj/ProxyNodeHub/actions/workflows/build.yml) 发布成功，再拉取镜像：
+使用 [Docker Hub 镜像](https://hub.docker.com/r/zoyayaayaya/proxynodehub)，无需在服务器克隆源码或安装 .NET。先确认目标提交的 [Actions](https://github.com/wanvfx/ProxyNodeHub/actions/workflows/build.yml) 发布成功，再拉取镜像：
 
 ```sh
-docker pull helloworldz1024/proxynodehub:latest
+docker pull zoyayaayaya/proxynodehub:latest
 ```
 
 `latest` 指向最近一次成功推送的镜像，不保证等于 GitHub 当前提交；生产升级建议使用 `sha-<完整提交>` 固定版本。仅需自行构建时，在源码根目录执行 `docker build -t proxynodehub:local .`，并将下方镜像名替换为该本地标签。服务使用根目录 `Dockerfile`，`tests/Dockerfile` 不是服务镜像。
@@ -137,7 +137,7 @@ docker run -d \
   -e AUTO_REFRESH=true \
   -v /mnt/usb1-1/proxynodehub/data:/data \
   -v /mnt/usb1-1/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
-  helloworldz1024/proxynodehub:latest
+  zoyayaayaya/proxynodehub:latest
 ```
 
 Web 地址：`http://192.168.31.122:8388`。管理员可自行在服务器安全查看上述密码文件后登录，不要把密码发到聊天或提交 Git。也支持直接 `-e ADMIN_PASSWORD` 从宿主环境传入至少12位密码；与 `ADMIN_PASSWORD_FILE` 二选一。
@@ -199,12 +199,12 @@ sub-urls-remote:
 
 | 名称 | 存放位置 | 内容 |
 |---|---|---|
-| `DOCKERHUB_USERNAME` | **Variables → New repository variable** | `helloworldz1024` |
+| `DOCKERHUB_USERNAME` | **Variables → New repository variable** | `zoyayaayaya` |
 | `DOCKERHUB_TOKEN` | **Secrets → New repository secret** | 有权推送目标镜像仓库的 Docker Hub Token |
 
 `DOCKERHUB_TOKEN` 不能仅放在 Variables 中：工作流读取的是 `secrets.DOCKERHUB_TOKEN`，同名普通变量不会生效。缺少配置会明确失败，不跳过发布或报告成功。不要将 Token 提交到代码或粘贴到聊天；泄露后应在 Docker Hub 撤销并重新生成。运行时可选 `GITHUB_TOKEN` 与发布凭据无关，修改 Actions 配置也不会更新现有容器的环境变量。
 
-main/master 发布 `helloworldz1024/proxynodehub:latest` 和 `sha-<完整提交>`；`v*` 标签发布版本和 SHA 标签。镜像包含源码仓库与提交的 OCI 标签。部署前须确认对应提交的 Actions 成功，再拉取其 SHA 标签并核对摘要；不要仅凭 `latest` 名称判断源码版本。2026-10-08 早期 `web-20261008-d6db08ef` 镜像来自本地未提交源码的远端构建及直接推送，不是 Actions 产物。
+main/master 发布 `zoyayaayaya/proxynodehub:latest` 和 `sha-<完整提交>`；`v*` 标签发布版本和 SHA 标签。镜像包含源码仓库与提交的 OCI 标签。部署前须确认对应提交的 Actions 成功，再拉取其 SHA 标签并核对摘要；不要仅凭 `latest` 名称判断源码版本。2026-10-08 早期 `web-20261008-d6db08ef` 镜像来自本地未提交源码的远端构建及直接推送，不是 Actions 产物。
 
 ### 订阅清单与检测失败排查
 

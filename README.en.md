@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # ProxyNodeHub
 
@@ -94,10 +94,10 @@ These are screenshots of the current frontend, with API responses intercepted in
 
 ### Pull and run
 
-Use the [Docker Hub image](https://hub.docker.com/r/helloworldz1024/proxynodehub); the server does not need a source checkout or .NET installation. Confirm the target commit has a successful [Actions publication](https://github.com/goodnightzsj/ProxyNodeHub/actions/workflows/build.yml), then pull:
+Use the [Docker Hub image](https://hub.docker.com/r/zoyayaayaya/proxynodehub); the server does not need a source checkout or .NET installation. Confirm the target commit has a successful [Actions publication](https://github.com/wanvfx/ProxyNodeHub/actions/workflows/build.yml), then pull:
 
 ```sh
-docker pull helloworldz1024/proxynodehub:latest
+docker pull zoyayaayaya/proxynodehub:latest
 ```
 
 `latest` means the most recently pushed image, not necessarily the current GitHub commit. Prefer `sha-<full-commit>` for pinned production upgrades. To build locally instead, run `docker build -t proxynodehub:local .` at the repository root and substitute that tag below. The root `Dockerfile` builds the service; `tests/Dockerfile` does not.
@@ -129,7 +129,7 @@ docker run -d \
   -e REFRESH_HOURS=6 -e REPO_COUNT=10 -e INACTIVE_DAYS=7 -e AUTO_REFRESH=true \
   -v /mnt/usb1-1/proxynodehub/data:/data \
   -v /mnt/usb1-1/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
-  helloworldz1024/proxynodehub:latest
+  zoyayaayaya/proxynodehub:latest
 ```
 
 Open `http://192.168.31.122:8388`. The second port binding preserves the existing checker's Docker-bridge feed address; adjust these addresses for other hosts. Do not expose this HTTP endpoint to the Internet; use a trusted HTTPS reverse proxy for untrusted networks. Cookie authentication, CSRF protection and login rate limiting protect management APIs. GitHub tokens are server-only and never included in browser state or sent to subscription sources.
@@ -156,12 +156,12 @@ The workflow tests Core/Web and the frontend, publishes a Windows artifact, buil
 
 | Name | Location | Value |
 |---|---|---|
-| `DOCKERHUB_USERNAME` | **Variables → New repository variable** | `helloworldz1024` |
+| `DOCKERHUB_USERNAME` | **Variables → New repository variable** | `zoyayaayaya` |
 | `DOCKERHUB_TOKEN` | **Secrets → New repository secret** | A Docker Hub token with push access to the target image repository |
 
 A `DOCKERHUB_TOKEN` entry in Variables alone does not work: the workflow reads `secrets.DOCKERHUB_TOKEN`. Missing credentials fail publication explicitly. Never commit or share tokens in chat; revoke and rotate exposed tokens. The optional runtime `GITHUB_TOKEN` is unrelated, and changing Actions configuration does not update existing container environment variables.
 
-Successful main/master builds publish `helloworldz1024/proxynodehub:latest` and `sha-<full-commit>`; `v*` tags publish version and SHA tags. OCI labels identify the source repository and revision. Wait for the matching Actions run, then deploy its SHA tag and verify the registry digest. The earlier `web-20261008-d6db08ef` image was built from uncommitted local source using the server Docker daemon and pushed directly, not by Actions.
+Successful main/master builds publish `zoyayaayaya/proxynodehub:latest` and `sha-<full-commit>`; `v*` tags publish version and SHA tags. OCI labels identify the source repository and revision. Wait for the matching Actions run, then deploy its SHA tag and verify the registry digest. The earlier `web-20261008-d6db08ef` image was built from uncommitted local source using the server Docker daemon and pushed directly, not by Actions.
 
 ### Subscription validation
 
