@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # ProxyNodeHub
 
@@ -42,11 +42,11 @@ ProxyNodeHub は、GitHub 上で活発に更新されている無料ノードの
 ## 動作要件
 
 - **自己完結型ビルド** — Windows 10 以降（x64）。ほかに何もインストールする必要はありません。
-- **フレームワーク依存ビルド** — Windows 10 以降（x64）と [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)。
+- **フレームワーク依存ビルド** — Windows 10 以降（x64）と [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)。
 
 ## はじめに
 
-1. [Releases](../../releases) からビルドを入手します。前提条件なしで使いたい場合は `ProxyNodeHub_v0.0.1_self-contained.zip` を選んでください。
+1. [Releases](../../releases) からビルドを入手します。前提条件なしで使いたい場合は `ProxyNodeHub_v1.0.0_self-contained.zip` を選んでください。
 2. 任意の場所に解凍し、`ProxyNodeHub.exe` を実行します。
 3. **F5** を押す（または 搜索并分析 をクリックする）と、検索と分析が始まります。
 
@@ -60,7 +60,7 @@ GitHub トークンは任意です。デスクトップ版は現在、トーク�
 
 | エディション | 想定用途 | 実装 |
 |---|---|---|
-| Windows クライアント | ローカルでの検出、エクスポート、ローカルのチェッカーカーネル管理 | `src/`、WinForms / .NET 8 |
+| Windows クライアント | ローカルでの検出、エクスポート、ローカルのチェッカーカーネル管理 | `src/`、WinForms / .NET 10 |
 | Docker Web | LAN 内で共有するワークスペース、スケジュールされた検出、結果の一元管理 | `web/`、ASP.NET Core / .NET 10。CI は現在 `linux/amd64` を公開 |
 | 共有コア | GitHub 検索、スコアリング、サブスクリプションの検出、解析、学習 | `core/`、両方のホストで再利用 |
 
@@ -94,10 +94,10 @@ Web はデスクトップクライアントと完全に同等ではありませ�
 
 ### 取得と実行
 
-[Docker Hub のイメージ](https://hub.docker.com/r/helloworldz1024/proxynodehub)を使います。サーバーにソースをチェックアウトしたり .NET をインストールしたりする必要はありません。対象のコミットの [Actions による公開](https://github.com/goodnightzsj/ProxyNodeHub/actions/workflows/build.yml)が成功していることを確認してから、イメージを取得します。
+[Docker Hub のイメージ](https://hub.docker.com/r/zoyayaya/proxynodehub)を使います。サーバーにソースをチェックアウトしたり .NET をインストールしたりする必要はありません。対象のコミットの [Actions による公開](https://github.com/wanvfx/ProxyNodeHub/actions/workflows/build.yml)が成功していることを確認してから、イメージを取得します。
 
 ```sh
-docker pull helloworldz1024/proxynodehub:latest
+docker pull zoyayaya/proxynodehub:latest
 ```
 
 `latest` は直近にプッシュされたイメージを指し、必ずしも GitHub の現在のコミットと一致するとは限りません。本番環境で固定してアップグレードする場合は `sha-<full-commit>` を使ってください。ローカルでビルドする場合は、リポジトリのルートで `docker build -t proxynodehub:local .` を実行し、以下のイメージ名をそのタグに置き換えてください。サービスをビルドするのはルートの `Dockerfile` で、`tests/Dockerfile` ではありません。
@@ -129,7 +129,7 @@ docker run -d \
   -e REFRESH_HOURS=6 -e REPO_COUNT=10 -e INACTIVE_DAYS=7 -e AUTO_REFRESH=true \
   -v /mnt/usb1-1/proxynodehub/data:/data \
   -v /mnt/usb1-1/proxynodehub/secrets/admin-password:/run/secrets/admin-password:ro \
-  helloworldz1024/proxynodehub:latest
+  zoyayaya/proxynodehub:latest
 ```
 
 `http://192.168.31.122:8388` を開きます。2 つ目のポートバインドは、既存のチェッカーが使う Docker ブリッジのフィードアドレスを維持するためのものです。ほかのホストでは、これらのアドレスを調整してください。この HTTP エンドポイントをインターネットに公開しないでください。信頼できないネットワークでは、信頼できる HTTPS リバースプロキシを使ってください。管理 API は、Cookie 認証、CSRF 対策、ログインのレート制限で保護されています。GitHub トークンはサーバー側でのみ使われ、ブラウザの状態に含まれることも、サブスクリプションのソースに送られることもありません。
@@ -156,12 +156,12 @@ GitHub Token とチェッカーの接続は、コンテナを作り直さなく�
 
 | 名前 | 場所 | 値 |
 |---|---|---|
-| `DOCKERHUB_USERNAME` | **Variables → New repository variable** | `helloworldz1024` |
+| `DOCKERHUB_USERNAME` | **Variables → New repository variable** | `zoyayaya` |
 | `DOCKERHUB_TOKEN` | **Secrets → New repository secret** | 対象のイメージリポジトリへのプッシュ権限を持つ Docker Hub のトークン |
 
 Variables に `DOCKERHUB_TOKEN` を登録しただけでは動作しません。ワークフローは `secrets.DOCKERHUB_TOKEN` を読み取ります。認証情報がない場合、公開は明示的に失敗します。トークンをコミットしたり、チャットで共有したりしないでください。漏れたトークンは失効させて、新しいものに差し替えてください。実行時の任意の `GITHUB_TOKEN` はこれとは関係がなく、Actions の設定を変えても、既存のコンテナの環境変数は更新されません。
 
-main/master でのビルドが成功すると、`helloworldz1024/proxynodehub:latest` と `sha-<full-commit>` が公開されます。`v*` タグではバージョンと SHA のタグが公開されます。OCI ラベルで、ソースのリポジトリとリビジョンを識別できます。対応する Actions の実行が終わるのを待ってから、その SHA タグをデプロイし、レジストリのダイジェストを確認してください。以前の `web-20261008-d6db08ef` イメージは、Actions ではなく、コミットされていないローカルのソースからサーバーの Docker デーモンでビルドされ、直接プッシュされたものです。
+main/master でのビルドが成功すると、`zoyayaya/proxynodehub:latest` と `sha-<full-commit>` が公開されます。`v*` タグではバージョンと SHA のタグが公開されます。OCI ラベルで、ソースのリポジトリとリビジョンを識別できます。対応する Actions の実行が終わるのを待ってから、その SHA タグをデプロイし、レジストリのダイジェストを確認してください。以前の `web-20261008-d6db08ef` イメージは、Actions ではなく、コミットされていないローカルのソースからサーバーの Docker デーモンでビルドされ、直接プッシュされたものです。
 
 ### サブスクリプションの検証
 
@@ -172,16 +172,16 @@ main/master でのビルドが成功すると、`helloworldz1024/proxynodehub:la
 ## ビルド
 
 ```bash
-# self-contained single file (~68 MB, includes the runtime)
+# self-contained single file (~52 MB, includes the runtime)
 dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=true -o dist/self-contained
 
-# framework-dependent (~3 MB, needs the .NET 8 runtime on the machine)
+# framework-dependent (~3 MB, needs the .NET 10 runtime on the machine)
 dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=false -o dist/framework-dependent
 ```
 
-Windows Desktop ワークロードを含む .NET 8 SDK が必要です。
+Windows Desktop ワークロードを含む .NET 10 SDK が必要です。
 
-> **サイズについて:** 自己完結型ビルドはトリミングできません。WinForms では `PublishTrimmed` がサポートされていない（NETSDK1175）ため、.NET 8 の WinForms 単一ファイルパッケージでは約 65 MB が下限です。
+> **サイズについて:** 自己完結型ビルドはトリミングできません。WinForms では `PublishTrimmed` がサポートされていない（NETSDK1175）ため、.NET 10 の WinForms 単一ファイルパッケージでは約 52 MB が下限です。
 
 ## キーボードショートカット
 
@@ -209,7 +209,7 @@ Windows Desktop ワークロードを含む .NET 8 SDK が必要です。
 
 依存関係の向きは `Desktop → Core ← Web` です。両方のホストが 1 つの検出パイプラインを共有しています。Web UI はプレーンな HTML/CSS/JavaScript で、フロントエンドのビルド依存関係はありません。ルートの Dockerfile がサービスをビルドし、`tests/Dockerfile` はビルドの検証だけを行います。
 
-回帰チェックには .NET 10 SDK を使ってください。コアとデスクトップは引き続き .NET 8 をターゲットにしています。
+回帰チェックには .NET 10 SDK を使ってください。コアとデスクトップは .NET 10 をターゲットにしています。
 
 ```bash
 dotnet run --project tests/ProxyNodeHub.Tests -c Release
@@ -221,7 +221,7 @@ docker build -f tests/Dockerfile --target verify -t proxynodehub-verify:local .
 共有コアは現在、API の失敗を報告し、キャンセルを伝播し、デフォルトブランチを尊重し、同期した書き込みで機能のフィールドをアトミックに永続化します。書き込みに失敗した場合、新しいメモリ上の状態は公開されません。デスクトップの設定パスは変わっておらず、既知のマッピングは引き続きアプリと一緒に配布されます。
 
 ```
-core/                       # net8.0 shared core; no WinForms / ASP.NET dependency
+core/                       # net10.0 shared core; no WinForms / ASP.NET dependency
 ├── DiscoveryEngine.cs      # Shared queries and analysis pipeline
 ├── GitHubService.cs        # HTTP, desktop mirrors and server source restrictions
 ├── SubscriptionFinder.cs  # Six-layer subscription discovery
@@ -241,7 +241,7 @@ tests/Dockerfile            # Core checks and Windows cross-build; NOT a service
 
 ## 技術スタック
 
-- .NET 8 上の C# / WinForms（`net8.0-windows`、`win-x64`）
+- .NET 10 上の C# / WinForms（`net10.0-windows`、`win-x64`）
 - Windows 10 以降、x64
 - Docker Web：ASP.NET Core / .NET 10、非 root の Alpine Linux イメージ。フロントエンドのビルド依存関係のない独自の HTML/CSS/JavaScript コントロール
 - コアはノードの YAML の検証に YamlDotNet 18.1.0 を使います。デスクトップと Web はこの依存関係を共有し、Web はチェッカーの設定を保持するためにも使います

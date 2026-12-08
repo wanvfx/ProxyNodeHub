@@ -42,11 +42,11 @@ The table describes the Windows client. Docker Web shares the discovery core and
 ## Requirements
 
 - **Self-contained build** — Windows 10 or later (x64). Nothing else to install.
-- **Framework-dependent build** — Windows 10 or later (x64) plus [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+- **Framework-dependent build** — Windows 10 or later (x64) plus [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ## Getting started
 
-1. Grab a build from [Releases](../../releases) — `ProxyNodeHub_v0.0.1_self-contained.zip` if you want zero prerequisites.
+1. Grab a build from [Releases](../../releases) — `ProxyNodeHub_v1.0.0_self-contained.zip` if you want zero prerequisites.
 2. Unzip anywhere and run `ProxyNodeHub.exe`.
 3. Press **F5** (or click 搜索并分析) to search and analyse.
 
@@ -60,7 +60,7 @@ This fork retains the Windows client and adds a Docker Web workspace for always-
 
 | Edition | Intended use | Implementation |
 |---|---|---|
-| Windows client | Local discovery, export and local checker-kernel management | `src/`, WinForms / .NET 8 |
+| Windows client | Local discovery, export and local checker-kernel management | `src/`, WinForms / .NET 10 |
 | Docker Web | Shared LAN workspace, scheduled discovery and centralized results | `web/`, ASP.NET Core / .NET 10; CI currently publishes `linux/amd64` |
 | Shared core | GitHub search, scoring, subscription discovery, parsing and learning | `core/`, reused by both hosts |
 
@@ -172,16 +172,16 @@ The checker settings expose `sub-urls-timeout` in seconds and subscription-fetch
 ## Building
 
 ```bash
-# self-contained single file (~68 MB, includes the runtime)
+# self-contained single file (~52 MB, includes the runtime)
 dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=true -o dist/self-contained
 
-# framework-dependent (~3 MB, needs the .NET 8 runtime on the machine)
+# framework-dependent (~3 MB, needs the .NET 10 runtime on the machine)
 dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=false -o dist/framework-dependent
 ```
 
-Requires the .NET 8 SDK with the Windows Desktop workload.
+Requires the .NET 10 SDK with the Windows Desktop workload.
 
-> **Note on size:** the self-contained build cannot be trimmed. `PublishTrimmed` is unsupported for WinForms (NETSDK1175), so ~65 MB is the floor for a .NET 8 WinForms single-file package.
+> **Note on size:** the self-contained build cannot be trimmed. `PublishTrimmed` is unsupported for WinForms (NETSDK1175), so ~52 MB is the floor for a .NET 10 WinForms single-file package.
 
 ## Keyboard shortcuts
 
@@ -209,7 +209,7 @@ Everything the tool learns lives outside the binary, under `%AppData%\ProxyNodeH
 
 The dependency direction is `Desktop → Core ← Web`. Both hosts share one discovery pipeline. The Web UI is plain HTML/CSS/JavaScript with no frontend build dependencies. The root Dockerfile builds the service; `tests/Dockerfile` only verifies builds.
 
-Use .NET 10 SDK for regression checks; the core and desktop still target .NET 8:
+Use .NET 10 SDK for regression checks; the core and desktop target .NET 10:
 
 ```bash
 dotnet run --project tests/ProxyNodeHub.Tests -c Release
@@ -221,7 +221,7 @@ docker build -f tests/Dockerfile --target verify -t proxynodehub-verify:local .
 The shared core now reports API failures, propagates cancellation, honors default branches and persists feature fields atomically with synchronized writes. Failed writes do not publish new in-memory state. Desktop configuration paths are unchanged; known mappings still ship alongside the app.
 
 ```
-core/                       # net8.0 shared core; no WinForms / ASP.NET dependency
+core/                       # net10.0 shared core; no WinForms / ASP.NET dependency
 ├── DiscoveryEngine.cs      # Shared queries and analysis pipeline
 ├── GitHubService.cs        # HTTP, desktop mirrors and server source restrictions
 ├── SubscriptionFinder.cs  # Six-layer subscription discovery
@@ -241,7 +241,7 @@ tests/Dockerfile            # Core checks and Windows cross-build; NOT a service
 
 ## Tech stack
 
-- C# / WinForms on .NET 8 (`net8.0-windows`, `win-x64`)
+- C# / WinForms on .NET 10 (`net10.0-windows`, `win-x64`)
 - Windows 10 or later, x64
 - Docker Web: ASP.NET Core / .NET 10, non-root Alpine Linux image; custom HTML/CSS/JavaScript controls with no frontend build dependencies
 - Core uses YamlDotNet 18.1.0 to validate node YAML; desktop and Web share that dependency, and Web also uses it to preserve checker configuration

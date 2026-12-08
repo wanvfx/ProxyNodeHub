@@ -44,11 +44,11 @@ ProxyNodeHub 用于发现 GitHub 上活跃的免费节点仓库：分析活跃�
 ## 运行环境
 
 - **自包含版** — Windows 10 及以上（x64），无需安装任何运行时。
-- **框架依赖版** — Windows 10 及以上（x64），并需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)。
+- **框架依赖版** — Windows 10 及以上（x64），并需安装 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)。
 
 ## 快速开始
 
-1. 从 [Releases](../../releases) 获取构建包——无任何前置依赖请选 `ProxyNodeHub_v0.0.1_self-contained.zip`。
+1. 从 [Releases](../../releases) 获取构建包——无任何前置依赖请选 `ProxyNodeHub_v1.0.0_self-contained.zip`。
 2. 解压到任意目录，运行 `ProxyNodeHub.exe`。
 3. 按 **F5**（或点击「搜索并分析」）开始搜索与分析。
 
@@ -62,7 +62,7 @@ GitHub Token 是可选项。桌面端当前将其明文保存在 EXE 同目录�
 
 | 版本 | 适用场景 | 实现与运行方式 |
 |---|---|---|
-| Windows 客户端 | 在本机搜索、导出和管理本地测速内核 | `src/`，WinForms / .NET 8 |
+| Windows 客户端 | 在本机搜索、导出和管理本地测速内核 | `src/`，WinForms / .NET 10 |
 | Docker Web | 内网多台设备访问同一工作台，后台定时发现和集中保存结果 | `web/`，ASP.NET Core / .NET 10；当前 CI 镜像为 `linux/amd64` |
 | 共享核心 | GitHub 搜索、仓库评分、订阅探测、解析和学习 | `core/`，两端复用，不另维护一套发现逻辑 |
 
@@ -223,16 +223,16 @@ main/master 发布 `zoyayaya/proxynodehub:latest` 和 `sha-<完整提交>`；`v*
 ## 编译
 
 ```bash
-# 自包含版（单文件，约 68 MB，内含运行时）
+# 自包含版（单文件，约 52 MB，内含运行时）
 dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=true -o dist/self-contained
 
-# 框架依赖版（约 3 MB，需目标机安装 .NET 8 运行时）
+# 框架依赖版（约 3 MB，需目标机安装 .NET 10 运行时）
 dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=false -o dist/framework-dependent
 ```
 
-需要 .NET 8 SDK 及 Windows Desktop 工作负载。
+需要 .NET 10 SDK 及 Windows Desktop 工作负载。
 
-> **关于体积**：自包含版无法裁剪。WinForms 不支持 `PublishTrimmed`（NETSDK1175），因此约 65 MB 是 .NET 8 WinForms 单文件发布的下限。
+> **关于体积**：自包含版无法裁剪。WinForms 不支持 `PublishTrimmed`（NETSDK1175），因此约 52 MB 是 .NET 10 WinForms 单文件发布的下限。
 
 ## 快捷键
 
@@ -262,7 +262,7 @@ dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 -p:SelfContained=fa
 
 双端功能边界见 [能力对照](docs/web-parity.md) 与 [完整复核](docs/web-parity-review.md)。本地任务记录不随源码发布。
 
-Web 和回归检查使用 .NET 10 SDK；核心和桌面仍为 .NET 8：
+Web 和回归检查使用 .NET 10 SDK；核心和桌面为 .NET 10：
 
 ```bash
 dotnet run --project tests/ProxyNodeHub.Tests -c Release
@@ -274,7 +274,7 @@ docker build -f tests/Dockerfile --target verify -t proxynodehub-verify:local .
 共享核心现在显式报告 API 错误、传播取消、按真实默认分支生成地址，并原子保存特征字段；磁盘写入失败不发布新内存状态。桌面设置、缓存与收藏路径不变，已知订阅映射仍随应用发布。
 
 ```
-core/                       # net8.0 共享核心，不依赖 WinForms / ASP.NET
+core/                       # net10.0 共享核心，不依赖 WinForms / ASP.NET
 ├── DiscoveryEngine.cs      # 双端共用查询与分析流程
 ├── GitHubService.cs        # HTTP、桌面镜像与服务端来源限制
 ├── SubscriptionFinder.cs  # 六层订阅探测
@@ -294,7 +294,7 @@ tests/Dockerfile            # 核心回归与 Windows 交叉构建；不是服�
 
 ## 技术栈
 
-- C# / WinForms，.NET 8（`net8.0-windows`，`win-x64`）
+- C# / WinForms，.NET 10（`net10.0-windows`，`win-x64`）
 - Windows 10 及以上，x64
 - Docker Web：ASP.NET Core / .NET 10，Alpine Linux 非 root 容器；HTML/CSS/JavaScript 自设计组件，无前端构建依赖
 - Core 使用 YamlDotNet 18.1.0 校验节点 YAML；桌面和 Web 共享此依赖，Web 同时用它安全编辑检测器配置
