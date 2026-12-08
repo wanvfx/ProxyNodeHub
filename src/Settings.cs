@@ -97,7 +97,8 @@ public static class ResultCache
     {
         get
         {
-            try { return Application.UserAppDataPath; }
+            // 固定路径（不含版本号），避免升级版本导致缓存丢失。
+            try { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub"); }
             catch { return Path.Combine(Path.GetTempPath(), "ProxyNodeHub"); }
         }
     }
@@ -137,7 +138,8 @@ public static class FavoritesStore
     {
         get
         {
-            try { return Application.UserAppDataPath; }
+            // 固定路径（不含版本号），避免升级版本导致收藏丢失。
+            try { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub"); }
             catch { return Path.Combine(Path.GetTempPath(), "ProxyNodeHub"); }
         }
     }

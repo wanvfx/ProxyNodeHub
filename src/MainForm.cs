@@ -92,6 +92,13 @@ public class MainForm : Form
         ApplySettings();
         LoadCache();
         LoadLog();
+
+        // 日志批量刷入定时器必须在本（UI）线程创建并常驻启动：WinForms Timer
+        // 绑定消息循环，后台线程创建不会触发 Tick。Log() 从后台线程只写缓冲区，
+        // 不再触碰 Timer 或 UI 控件，跨线程问题在这里一次性消除。
+        _logFlushTimer = new System.Windows.Forms.Timer { Interval = 100 };
+        _logFlushTimer.Tick += (s, e) => FlushLogBuffer();
+        _logFlushTimer.Start();
     }
 
     /// <summary>加载历史日志</summary>
@@ -1098,6 +1105,10 @@ public class MainForm : Form
         }
         else if (e.KeyData == (Keys.Control | Keys.C))
         {
+            // 焦点在文本输入框（日志/筛选/Token 等）时，不抢 Ctrl+C，
+            // 让 TextBox/RichTextBox 原生复制选中文本，而不是复制订阅链接。
+            if (ActiveControl is TextBoxBase)
+                return;
             CopySelectedSubLinks();
             e.Handled = true;
         }
@@ -1182,7 +1193,6 @@ public class MainForm : Form
             AutoPopDelay = 15000,
             ReshowDelay = 200,
             ShowAlways = true,
-            AutomaticDelay = 5000,
             IsBalloon = false,
             ToolTipTitle = "功能说明",
             ToolTipIcon = ToolTipIcon.Info
@@ -2065,7 +2075,7 @@ public class MainForm : Form
         var ct = _cts.Token;
 
         var token = _txtToken.Text.Trim();
-        _github = new GitHubService(string.IsNullOrEmpty(token) ? null : token);
+        _github.SetToken(string.IsNullOrEmpty(token) ? null : token);
 
         // 自动代理模式: 搜索前自动探测最快代理 (5分钟内复用缓存)
         if (_cmbProxy.SelectedItem?.ToString() == "自动代理")
@@ -2540,22 +2550,17 @@ public class MainForm : Form
         if (IsDisposed) return;
         var line = $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
 
-        // 写入缓冲区
+        // 写入缓冲区（有锁保护，后台线程安全）
         lock (_logBuffer)
         {
             _logBuffer.Append(line);
         }
 
-        // 持久化到文件
+        // 持久化到文件（LogStore.Append 内部已 try-catch 且加锁串行化）
         LogStore.Append(line);
 
-        // 启动定时器批量刷入 (避免频繁重绘)
-        if (_logFlushTimer == null && _txtLog != null && !_txtLog.IsDisposed)
-        {
-            _logFlushTimer = new System.Windows.Forms.Timer { Interval = 100 };
-            _logFlushTimer.Tick += (s, e) => FlushLogBuffer();
-            _logFlushTimer.Start();
-        }
+        // 批量刷入由构造函数里预创建的定时器负责（常驻 UI 线程）。
+        // 这里不再跨线程访问 _txtLog / _logFlushTimer。
     }
 
     /// <summary>批量刷入日志缓冲区到界面</summary>

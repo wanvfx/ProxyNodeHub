@@ -121,6 +121,17 @@ public sealed class SpeedResultPanel : UserControl
             WordWrap = false, ScrollBars = RichTextBoxScrollBars.Both,
             DetectUrls = false, HideSelection = false,
         };
+        // 右键菜单：复制日志内容（无选中时复制全部）/ 全选 / 清空
+        var logMenu = new ContextMenuStrip { BackColor = Theme.PaperHi, ForeColor = Theme.Ink, Font = Fonts.Ui9 };
+        logMenu.Items.Add("复制", null, (s, e) =>
+        {
+            if (_txtLog.SelectionLength == 0) _txtLog.SelectAll();
+            _txtLog.Copy();
+        });
+        logMenu.Items.Add("全选", null, (s, e) => _txtLog.SelectAll());
+        logMenu.Items.Add(new ToolStripSeparator());
+        logMenu.Items.Add("清空", null, (s, e) => _txtLog.Clear());
+        _txtLog.ContextMenuStrip = logMenu;
         bottom.Controls.Add(_txtLog);
         bottom.Controls.Add(logHead);
         Controls.Add(bottom);

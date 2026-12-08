@@ -78,7 +78,8 @@ public static class SpeedTestStore
     {
         get
         {
-            try { return System.IO.Path.Combine(Application.UserAppDataPath, FileName); }
+            // 固定路径（不含版本号），避免升级版本导致测速统计丢失。
+            try { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub", FileName); }
             catch { return System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ProxyNodeHub", FileName); }
         }
     }

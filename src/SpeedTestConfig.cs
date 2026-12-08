@@ -33,7 +33,9 @@ public static class SpeedTestConfig
     {
         get
         {
-            try { return Path.Combine(Application.UserAppDataPath, "subcheck"); }
+            // 用固定路径而非 Application.UserAppDataPath：后者含版本号，
+            // 升级版本会把内核/配置/历史“搬”到新目录导致丢失。
+            try { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub", "subcheck"); }
             catch { return Path.Combine(Path.GetTempPath(), "ProxyNodeHub", "subcheck"); }
         }
     }
@@ -200,9 +202,11 @@ public static class SpeedTestConfig
         {
             var firstLine = old.Split('\n')[0];
             var after = firstLine[(firstLine.IndexOf(':') + 1)..];
-            var cut = StripTrailingComment(after);
-            var idx = after.IndexOf('#', StringComparison.Ordinal);
-            if (idx >= 0) comment = "  " + after[idx..].TrimEnd();
+            // 用 StripTrailingComment 定位注释起点：只有引号外、且前面有空白
+            // 的 # 才是注释。值内的 URL#备注 不能被误判成注释。
+            var stripped = StripTrailingComment(after);
+            if (stripped.Length < after.Length)
+                comment = "  " + after[stripped.Length..].TrimEnd();
         }
         return SetBlock(yaml, key, $"{key}: {Quote(value)}{comment}");
     }
