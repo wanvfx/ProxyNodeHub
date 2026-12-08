@@ -1105,6 +1105,10 @@ public class MainForm : Form
         }
         else if (e.KeyData == (Keys.Control | Keys.C))
         {
+            // 焦点在文本输入框（日志/筛选/Token 等）时，不抢 Ctrl+C，
+            // 让 TextBox/RichTextBox 原生复制选中文本，而不是复制订阅链接。
+            if (ActiveControl is TextBoxBase)
+                return;
             CopySelectedSubLinks();
             e.Handled = true;
         }
