@@ -25,7 +25,7 @@ public class GitHubService : IDisposable
 {
     private readonly HttpClient _httpApi;
     private readonly HttpClient _httpRaw;
-    private readonly string? _token;
+    private string? _token;   // 非 readonly：SetToken 需在运行时更新
     private readonly bool restrictPublicSources;
     private int failedDownloads;
     public int FailedDownloads => Volatile.Read(ref failedDownloads);
@@ -131,6 +131,15 @@ public class GitHubService : IDisposable
         }) { Timeout = TimeSpan.FromSeconds(timeout), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
 
     public void Dispose() { _httpApi.Dispose(); _httpRaw.Dispose(); }
+
+    /// <summary>更新 GitHub token。桌面版复用实例时调用，避免每次搜索重建连接池导致 socket 累积。</summary>
+    public void SetToken(string? token)
+    {
+        _token = token;
+        _httpApi.DefaultRequestHeaders.Remove("Authorization");
+        if (!string.IsNullOrEmpty(token))
+            _httpApi.DefaultRequestHeaders.Add("Authorization", $"Bearer {token}");
+    }
 
     // ── REST: 搜索 ──
     public async Task<List<GitHubRepo>> SearchReposAsync(string query, int perPage, CancellationToken ct = default)

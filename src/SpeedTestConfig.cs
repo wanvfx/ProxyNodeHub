@@ -200,9 +200,11 @@ public static class SpeedTestConfig
         {
             var firstLine = old.Split('\n')[0];
             var after = firstLine[(firstLine.IndexOf(':') + 1)..];
-            var cut = StripTrailingComment(after);
-            var idx = after.IndexOf('#', StringComparison.Ordinal);
-            if (idx >= 0) comment = "  " + after[idx..].TrimEnd();
+            // 用 StripTrailingComment 定位注释起点：只有引号外、且前面有空白
+            // 的 # 才是注释。值内的 URL#备注 不能被误判成注释。
+            var stripped = StripTrailingComment(after);
+            if (stripped.Length < after.Length)
+                comment = "  " + after[stripped.Length..].TrimEnd();
         }
         return SetBlock(yaml, key, $"{key}: {Quote(value)}{comment}");
     }
