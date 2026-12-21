@@ -7,7 +7,7 @@ project:
   output: dist/application.lpk
 
 update:
-  strategy: publish
+  strategy: pull
   version_source:
     type: image
     image: app

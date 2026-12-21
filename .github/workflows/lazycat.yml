@@ -1,24 +1,68 @@
-name: LazyCat digest release
+name: LazyCat independent release
 
 on:
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: Build and publish even when the upstream digest is unchanged
+        type: boolean
+        default: false
 
 permissions:
   contents: write
-  pull-requests: write
-  id-token: write
-  attestations: write
 
 concurrency:
-  group: lazycat-release
+  group: lazycat-independent-release
   cancel-in-progress: false
 
 jobs:
   lazycat:
-    uses: ca-x/lazycat-github-action/.github/workflows/lazycat.yml@v1
-    with:
-      config: .github/lazycat-action.yml
-      keep-alive: false
-      versioned-release-asset: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check digest and build updated LPK
+        id: check
+        uses: ca-x/lazycat-github-action@v1
+        with:
+          operation: check
+          config: .github/lazycat-action.yml
+      - name: Commit managed LazyCat update
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lzcapp/package.yml lzcapp/lzc-manifest.yml
+          git commit -m "chore: update LazyCat package [skip ci]"
+          git push origin HEAD:main
+      - name: Build LPK for manual validation
+        id: build
+        if: inputs.force_build && steps.check.outputs.changed != 'true'
+        uses: ca-x/lazycat-github-action@v1
+        with:
+          operation: build
+          config: .github/lazycat-action.yml
+          version: ${{ steps.check.outputs.version }}
+      - name: Publish independent LazyCat release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = "${{ steps.check.outputs.version }}"
+          $lpk = "${{ steps.check.outputs.lpk-path || steps.build.outputs.lpk-path }}"
+          $sha = "${{ steps.check.outputs.sha256 || steps.build.outputs.sha256 }}"
+          if ([string]::IsNullOrWhiteSpace($lpk)) {
+            Write-Output "No LPK build required; digest is unchanged."
+            exit 0
+          }
+          $tag = "lazycat-v$version"
+          $target = git rev-parse HEAD
+          $existing = gh release view $tag --json name 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --target $target --title "ProxyNodeHub LazyCat v$version" --notes "LazyCat LPK v$version. SHA256: $sha"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag $lpk --clobber

@@ -195,7 +195,7 @@ sub-urls-remote:
 
 `lzcapp/` 提供 LazyCat LPK 包配置。应用使用当前 Docker Hub 镜像，显式以非 root 用户运行，管理密码由 LazyCat `stable_secret` 生成，不写入仓库。
 
-`.github/workflows/lazycat.yml` 每日检查 `zoyayaya/proxynodehub:latest` 的 digest；变化时自动递增 patch 版本、构建并校验 LPK，然后创建版本 Release 上传资产。digest 不变时幂等跳过。官方与私有商店提交默认关闭，确认审核要求后再显式启用。
+`.github/workflows/lazycat.yml` 每日检查 `zoyayaya/proxynodehub:latest` 的 digest；变化时自动递增 patch 版本、构建并校验 LPK，然后创建 `lazycat-v<version>` 标签与 Release 上传资产。digest 不变时幂等跳过，也可手动强制构建验证。官方与私有商店提交默认关闭，确认审核要求后再显式启用。
 
 ### GitHub Actions 与镜像发布
 

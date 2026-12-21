@@ -48,8 +48,8 @@ public static class LazyCatChecks
 
         var update = Map(action, "update");
         var versionSource = Map(update, "version_source");
-        Check(Scalar(update, "strategy") == "publish" && Scalar(versionSource, "bump") == "patch",
-            "LazyCat publishes digest-based patch bumps");
+        Check(Scalar(update, "strategy") == "pull" && Scalar(versionSource, "bump") == "patch",
+            "LazyCat checks digest-based patch bumps before independent publication");
         var image = Sequence(action, "images").Single();
         Check(Scalar(image, "source") == "docker.io/zoyayaya/proxynodehub" &&
             Scalar(image, "tag_regex") == "^latest$" && Scalar(Map(image, "delivery"), "mode") == "direct",
@@ -57,9 +57,11 @@ public static class LazyCatChecks
         Check(Scalar(Map(action, "stores", "official"), "enabled") == "false" &&
             Scalar(Map(action, "stores", "private"), "enabled") == "false",
             "LazyCat store submission stays disabled until explicitly configured");
-        Check(workflowText.Contains("ca-x/lazycat-github-action/.github/workflows/lazycat.yml@v1", StringComparison.Ordinal) &&
+        Check(workflowText.Contains("ca-x/lazycat-github-action@v1", StringComparison.Ordinal) &&
+            workflowText.Contains("lazycat-v$version", StringComparison.Ordinal) &&
+            workflowText.Contains("force_build", StringComparison.Ordinal) &&
             workflowText.Contains("schedule:", StringComparison.Ordinal),
-            "LazyCat digest workflow is scheduled and uses the maintained release action");
+            "LazyCat publishes from the maintained action under independent lazycat-v tags");
         Console.WriteLine("LazyCat package and digest release checks passed.");
         return Task.CompletedTask;
     }
