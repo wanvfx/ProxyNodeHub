@@ -46,7 +46,7 @@ ProxyNodeHub は、GitHub 上で活発に更新されている無料ノードの
 
 ## はじめに
 
-1. [Releases](../../releases) からビルドを入手します。前提条件なしで使いたい場合は `ProxyNodeHub_v1.1.0_self-contained.zip` を選んでください。
+1. [Releases](../../releases) からビルドを入手します。前提条件なしで使いたい場合は `ProxyNodeHub_v1.1.1_self-contained.zip` を選んでください。
 2. 任意の場所に解凍し、`ProxyNodeHub.exe` を実行します。
 3. **F5** を押す（または 搜索并分析 をクリックする）と、検索と分析が始まります。
 
