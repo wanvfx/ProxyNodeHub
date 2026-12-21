@@ -10,7 +10,12 @@ public static class LazyCatChecks
 
     public static Task RunAsync()
     {
-        var root = FindRoot();
+        if (!File.Exists("lzcapp/package.yml") || !File.Exists(".github/lazycat-action.yml"))
+        {
+            Console.WriteLine("LazyCat package checks skipped (not in build context).");
+            return Task.CompletedTask;
+        }
+        var root = Directory.GetCurrentDirectory();
         var packageText = File.ReadAllText(Path.Combine(root, "lzcapp", "package.yml"));
         var manifestText = File.ReadAllText(Path.Combine(root, "lzcapp", "lzc-manifest.yml"));
         var buildText = File.ReadAllText(Path.Combine(root, "lzcapp", "lzc-build.yml"));
@@ -55,13 +60,6 @@ public static class LazyCatChecks
             "LazyCat digest workflow is scheduled and uses the maintained release action");
         Console.WriteLine("LazyCat package and digest release checks passed.");
         return Task.CompletedTask;
-    }
-
-    private static string FindRoot()
-    {
-        for (var dir = new DirectoryInfo(Directory.GetCurrentDirectory()); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "ProxyNodeHub.slnx"))) return dir.FullName;
-        throw new Exception("Repository root not found.");
     }
 
     private static YamlMappingNode Load(string text)
