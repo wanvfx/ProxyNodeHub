@@ -1,0 +1,12 @@
+application:
+  image: docker.io/zoyayaya/proxynodehub:latest
+  subdomain: proxynodehub
+  user: "1654:1654"
+  routes:
+    - /=http://127.0.0.1:8080
+  environment:
+    DATA_DIR: /data
+    AUTO_REFRESH: "false"
+    ADMIN_PASSWORD: '{{ stable_secret "admin_password" }}'
+  health_check:
+    test_url: http://127.0.0.1:8080/live

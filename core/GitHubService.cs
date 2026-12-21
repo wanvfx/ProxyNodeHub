@@ -24,10 +24,13 @@ public class ProxyMirror
     public bool IsDefault;           // 是否为默认(直连)
 }
 
+public sealed record ExternalSourceOptions(bool AllowGist = false, bool AllowJsDelivr = false);
+
 public class GitHubService : IDisposable
 {
     private readonly HttpClient _httpApi;
     private readonly HttpClient _httpRaw;
+    private readonly HttpClient _httpExternal;
     private string? _token;   // 非 readonly：SetToken 需在运行时更新
     private readonly bool restrictPublicSources;
     private int failedDownloads;
@@ -115,13 +118,16 @@ public class GitHubService : IDisposable
     }
 
     public GitHubService(string? token = null, bool restrictPublicSources = false,
-        HttpMessageHandler? apiHandler = null, HttpMessageHandler? rawHandler = null)
+        HttpMessageHandler? apiHandler = null, HttpMessageHandler? rawHandler = null,
+        ExternalSourceOptions? externalSources = null)
     {
         _token = token;
         this.restrictPublicSources = restrictPublicSources;
         _httpApi = CreateClient(apiHandler, false, 8);
         _httpRaw = CreateClient(rawHandler, !restrictPublicSources, 5);
-        foreach (var h in new[] { _httpApi, _httpRaw })
+        _httpExternal = CreateClient(rawHandler, false, 5);
+        ExternalSources = externalSources ?? new();
+        foreach (var h in new[] { _httpApi, _httpRaw, _httpExternal })
         {
             h.DefaultRequestHeaders.Add("User-Agent", UserAgent);
             h.DefaultRequestHeaders.Add("Accept", "application/vnd.github.v3+json");
@@ -137,7 +143,9 @@ public class GitHubService : IDisposable
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         }) { Timeout = TimeSpan.FromSeconds(timeout), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
 
-    public void Dispose() { _httpApi.Dispose(); _httpRaw.Dispose(); }
+    public ExternalSourceOptions ExternalSources { get; }
+
+    public void Dispose() { _httpApi.Dispose(); _httpRaw.Dispose(); _httpExternal.Dispose(); }
 
     /// <summary>更新 GitHub token。桌面版复用实例时调用，避免每次搜索重建连接池导致 socket 累积。</summary>
     public void SetToken(string? token)
@@ -277,6 +285,12 @@ public class GitHubService : IDisposable
     public async Task<string?> GetUrlAsync(string url, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        if (IsExternalSubscription(url))
+        {
+            if (!IsAllowedSubscription(url, ExternalSources))
+                throw new InvalidDataException("Subscription URL is outside enabled external sources.");
+            return await TryGetAsync(url, ct, external: true);
+        }
         if (downloadCache.TryGetValue(url, out var fresh) && DateTimeOffset.UtcNow - fresh.CachedAt < DownloadCacheTtl)
             return fresh.Content;
         // Desktop keeps its mirror selection; an unattended Web host only fetches
@@ -348,7 +362,7 @@ public class GitHubService : IDisposable
         return proxy.Prefix + rawUrl;
     }
 
-    private async Task<string?> TryGetAsync(string url, CancellationToken ct)
+    private async Task<string?> TryGetAsync(string url, CancellationToken ct, bool external = false)
     {
         try
         {
@@ -356,7 +370,7 @@ public class GitHubService : IDisposable
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             if (cached is not null && !string.IsNullOrEmpty(cached.ETag))
                 request.Headers.IfNoneMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue(cached.ETag));
-            using var resp = await _httpRaw.SendAsync(request, ct);
+            using var resp = await (external ? _httpExternal : _httpRaw).SendAsync(request, ct);
             if (resp.StatusCode == System.Net.HttpStatusCode.NotModified && cached is not null)
             {
                 downloadCache[url] = cached with { CachedAt = DateTimeOffset.UtcNow };
@@ -381,10 +395,34 @@ public class GitHubService : IDisposable
         }
     }
 
-    public static bool IsAllowedSubscription(string value) =>
+    public static bool IsAllowedSubscription(string value, ExternalSourceOptions? options = null) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
         uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Query.Length == 0 &&
-        (uri.Host == "raw.githubusercontent.com" || uri.Host == "nodes.udptoos.com");
+        !value.Contains("\\", StringComparison.Ordinal) &&
+        !Uri.UnescapeDataString(uri.AbsolutePath).Contains("/../", StringComparison.Ordinal) &&
+        (uri.Host == "raw.githubusercontent.com" || uri.Host == "nodes.udptoos.com" ||
+         options?.AllowGist == true && IsGistSource(uri) ||
+         options?.AllowJsDelivr == true && IsJsDelivrSource(uri));
+
+    private static bool IsExternalSubscription(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        uri.Host is "gist.githubusercontent.com" or "cdn.jsdelivr.net" or "fastly.jsdelivr.net" or "testingcf.jsdelivr.net";
+
+    public static bool IsGistSubscription(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && IsGistSource(uri);
+
+    public static bool IsJsDelivrSubscription(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && IsJsDelivrSource(uri);
+
+    private static bool IsGistSource(Uri uri) =>
+        uri.Host == "gist.githubusercontent.com" &&
+        System.Text.RegularExpressions.Regex.IsMatch(uri.AbsolutePath,
+            @"^/[A-Za-z0-9_.-]+/[A-Za-z0-9]+/raw/[A-Za-z0-9_.-]+/[^/].*$");
+
+    private static bool IsJsDelivrSource(Uri uri) =>
+        uri.Host is "cdn.jsdelivr.net" or "fastly.jsdelivr.net" or "testingcf.jsdelivr.net" &&
+        System.Text.RegularExpressions.Regex.IsMatch(uri.AbsolutePath,
+            @"^/gh/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+/[^/].*$");
 
     public static string RawUrl(string fullName, string path, string branch) =>
         $"https://raw.githubusercontent.com/{fullName}/{Uri.EscapeDataString(branch)}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}";

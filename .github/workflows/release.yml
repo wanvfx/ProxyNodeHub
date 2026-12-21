@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test
+        run: |
+          dotnet run --project tests/ProxyNodeHub.Tests -c Release
+          dotnet run --project tests/ProxyNodeHub.Desktop.Tests -c Release
+      - name: Build self-contained
+        run: |
+          dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 --self-contained true `
+            -p:RuntimeFrameworkVersion=10.0.15 -p:TargetLatestRuntimePatch=false `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=None -p:DebugSymbols=false -o dist/release/self-contained
+      - name: Build framework-dependent
+        run: |
+          dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 --self-contained false `
+            -p:RuntimeFrameworkVersion=10.0.15 -p:TargetLatestRuntimePatch=false `
+            -o dist/release/framework-dependent
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force -Path Releases | Out-Null
+          $version = "${{ github.ref_name }}"
+          Compress-Archive -Path dist/release/self-contained/* -DestinationPath "Releases/ProxyNodeHub_${version}_self-contained.zip" -CompressionLevel Optimal -Force
+          Compress-Archive -Path dist/release/framework-dependent/* -DestinationPath "Releases/ProxyNodeHub_${version}_framework-dependent.zip" -CompressionLevel Optimal -Force
+          $hashes = Get-ChildItem Releases/*.zip | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $($_.Path.Split('\')[-1])" }
+          Set-Content -Path Releases/SHA256SUMS.txt -Value $hashes -Encoding ascii
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: Releases
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: Releases/*.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $existing = gh release view $tag --json name 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --verify-tag --title "ProxyNodeHub $tag" --generate-notes
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          gh release upload $tag Releases/*.zip Releases/SHA256SUMS.txt sbom.spdx.json --clobber
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: |
+            Releases/*.zip
+            Releases/SHA256SUMS.txt
+            sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

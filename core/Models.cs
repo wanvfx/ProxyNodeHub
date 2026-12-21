@@ -65,6 +65,11 @@ public class RepoInfo
     public int Score;
     public int TotalNodes;
     public int InlineNodeCount;
+    public string SourceStatus = "unknown";
+    public DateTimeOffset? LastSourceSuccessAt;
+    public DateTimeOffset? LastSourceFailureAt;
+    public string SourceFailureReason = "";
+    public int SourceConsecutiveFailures;
     public bool CommitsAnalyzed;
     public string Branch = "main";
     public List<SubscriptionLink> Links = new();
@@ -84,6 +89,9 @@ public class SubscriptionLink
 }
 
 public sealed record NodeSourceMetadata(List<string> Sources, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt);
+
+public sealed record NormalizedNode(string Type, string Server, int Port, bool Tls, string? Sni,
+    string? TransportType, string AuthHash, string TlsHash, string TransportHash, string RawHash, string? Tag);
 
 public class CacheData
 {

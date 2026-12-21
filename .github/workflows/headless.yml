@@ -1,0 +1,62 @@
+name: Headless discovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_count:
+        description: Repository limit
+        required: true
+        default: "10"
+      preset:
+        description: Search preset
+        type: choice
+        options: [default, extended, protocol, region]
+        default: default
+      timeout:
+        description: Timeout seconds
+        required: true
+        default: "900"
+  schedule:
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: headless-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Validate
+        run: dotnet run --project tests/ProxyNodeHub.Tests -c Release
+      - name: Discover
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet run --project headless -c Release -- \
+            --state-dir "$RUNNER_TEMP/headless-state" \
+            --output-dir "$RUNNER_TEMP/headless-output" \
+            --repo-count "${{ inputs.repo_count || '10' }}" \
+            --preset "${{ inputs.preset || 'default' }}" \
+            --timeout "${{ inputs.timeout || '900' }}" \
+            --format json
+      - name: Upload controlled output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-output-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/headless-output/subscriptions.txt
+            ${{ runner.temp }}/headless-output/result.json
+            ${{ runner.temp }}/headless-output/run.json
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 9

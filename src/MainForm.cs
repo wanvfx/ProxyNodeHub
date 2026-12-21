@@ -1170,6 +1170,7 @@ public class MainForm : Form
         _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "Stars", HeaderText = "Star", FillWeight = 6 });
         _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "LastPush", HeaderText = "最后更新", FillWeight = 10 });
         _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "Status", HeaderText = "状态", FillWeight = 10 });
+        _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "Health", HeaderText = "来源", FillWeight = 8 });
         _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "Commits", HeaderText = "7天提交", FillWeight = 9 });
         _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "Age", HeaderText = "库龄", FillWeight = 6 });
         _dgv.Columns.Add(new DataGridViewTextBoxColumn { Name = "Processing", HeaderText = "方式", FillWeight = 8 });
@@ -1625,6 +1626,13 @@ public class MainForm : Form
                 e.CellStyle!.ForeColor = repo.DaysInactive <= 0 ? Theme.Live :
                     repo.DaysInactive >= (int)_numInactiveDays.Value ? Theme.StampDeep : Theme.Ochre;
                 e.Value = repo.DaysInactive <= 0 ? "● 活跃中" : $"{repo.DaysInactive}天未更新";
+                e.FormattingApplied = true;
+                break;
+            case "Health":
+                e.CellStyle!.ForeColor = repo.SourceStatus == "valid" ? Theme.Live :
+                    repo.SourceStatus == "invalid" ? Theme.StampDeep : Theme.Ochre;
+                e.Value = repo.SourceStatus == "valid" ? "● 有效" :
+                    repo.SourceStatus == "invalid" ? "● 失效" : "● 未知";
                 e.FormattingApplied = true;
                 break;
             case "Score":
@@ -2390,6 +2398,13 @@ public class MainForm : Form
     private static Color ScoreColor(int score)
         => score >= 75 ? Theme.Stamp : score >= 45 ? Theme.Ochre : Theme.InkLow;
 
+    internal static int SourceHealthRank(string? status) => status switch
+    {
+        "valid" => 2,
+        "unknown" => 1,
+        _ => 0
+    };
+
     private List<RepoInfo> SortRepos(List<RepoInfo> list)
     {
         // 「可用分/均速」的排序键来自 SpeedTestStore（字典查询）。若直接在比较器里
@@ -2411,6 +2426,7 @@ public class MainForm : Form
             "Stars" => (a, b) => a.Stars.CompareTo(b.Stars),
             "LastPush" => (a, b) => b.DaysInactive.CompareTo(a.DaysInactive),
             "Status" => (a, b) => a.DaysInactive.CompareTo(b.DaysInactive),
+            "Health" => (a, b) => SourceHealthRank(a.SourceStatus).CompareTo(SourceHealthRank(b.SourceStatus)),
             "Commits" => (a, b) => a.CommitsLast7Days.CompareTo(b.CommitsLast7Days),
             "Age" => (a, b) => a.AgeDays.CompareTo(b.AgeDays),
             "Processing" => (a, b) => string.Compare(a.ProcessingType, b.ProcessingType, StringComparison.Ordinal),
@@ -2450,7 +2466,7 @@ public class MainForm : Form
             col.HeaderText = col.Name switch
             {
                 "Repo" => "仓库", "Stars" => "Star",
-                "LastPush" => "最后更新", "Status" => "状态", "Commits" => "7天提交",
+                "LastPush" => "最后更新", "Status" => "状态", "Health" => "来源", "Commits" => "7天提交",
                 "Age" => "库龄", "Processing" => "方式", "Score" => "活跃度",
                 "Nodes" => "节点", "Links" => "链接",
                 "Usable" => "可用分", "AvgSpeed" => "均速", _ => col.Name

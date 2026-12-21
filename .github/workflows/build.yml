@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   core:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +32,7 @@ jobs:
         run: node web/wwwroot/app.js --self-test
 
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +65,7 @@ jobs:
           path: dist/windows/
 
   docker:
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
     needs: [core, build]
     runs-on: ubuntu-latest
     permissions:

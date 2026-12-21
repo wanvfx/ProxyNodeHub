@@ -27,6 +27,7 @@ public sealed class CheckerConfig
         new("alive-test-url", "测活地址", "url"),
         new("speed-test-url", "测速地址（空为关闭测速）", "url"),
         new("node-type", "协议筛选", "list"),
+        new("filter", "节点名称过滤正则（国家/地区等）", "string"),
         new("node-prefix", "节点名前缀", "string"),
         new("media-check", "启用媒体检测", "boolean"),
         new("platforms", "媒体检测平台", "list"),
@@ -158,6 +159,13 @@ public sealed class CheckerConfig
         if (value is not YamlSequenceNode sequence || sequence.Children.Any(n => n is not YamlScalarNode))
             throw new InvalidDataException($"参数 {key} 不是字符串列表，请使用原管理台处理。");
         return sequence.Children.Cast<YamlScalarNode>().Select(n => n.Value ?? "").ToArray();
+    }
+
+    public static string CountryFilter(string country)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(country ?? "", "^[A-Z]{2}$"))
+            throw new ArgumentException("国家/地区需为两位大写字母代码。");
+        return $"(^|[^A-Za-z]){country}([^A-Za-z]|$)";
     }
 
     public string Apply(IReadOnlyDictionary<string, JsonElement> changes)

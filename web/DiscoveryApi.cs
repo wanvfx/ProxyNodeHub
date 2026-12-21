@@ -28,7 +28,8 @@ public static class DiscoveryApi
             if (request.Format == "json") return Results.File(JsonSerializer.SerializeToUtf8Bytes(repositories,
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { IncludeFields = true }), "application/json", "repositories.json");
             if (request.Format is not ("links" or "plain" or "base64")) throw new ArgumentException("不支持此导出格式。");
-            var urls = SubscriptionUrls(repositories);
+            var urls = SubscriptionUrls(repositories,
+                new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr));
             if (urls.Length == 0) return Results.Problem(statusCode: 422, title: "选中仓库没有可导出的有效订阅。");
             return request.Format == "links"
                 ? Results.File(Encoding.UTF8.GetBytes(string.Join('\n', urls) + "\n"), "text/plain; charset=utf-8", "subscriptions.txt")
@@ -54,9 +55,9 @@ public static class DiscoveryApi
         });
     }
 
-    public static string[] SubscriptionUrls(IEnumerable<RepoInfo> repositories) => repositories
+    public static string[] SubscriptionUrls(IEnumerable<RepoInfo> repositories, ExternalSourceOptions? options = null) => repositories
         .SelectMany(r => r.Links
-            .Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 && GitHubService.IsAllowedSubscription(l.Url))
+            .Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 && GitHubService.IsAllowedSubscription(l.Url, options))
             .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
         .Distinct(StringComparer.Ordinal)
         .ToArray();

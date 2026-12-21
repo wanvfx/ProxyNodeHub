@@ -132,7 +132,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             {
                 var source = store.State;
                 var settings = source.Settings;
-                using var github = new GitHubService(connections.GetGitHubToken(), restrictPublicSources: true);
+                using var github = new GitHubService(connections.GetGitHubToken(), restrictPublicSources: true,
+                    externalSources: new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr));
                 await github.ConfigurePublicMirrorAsync(settings.DownloadMirror, active!.Token);
                 void Progress(int done, int total) { lock (gate) attempt = attempt with { Phase = "分析订阅", Completed = Math.Max(attempt.Completed, done), Total = total }; }
                 if (work.Repositories is { } selected)
@@ -215,6 +216,18 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             # HELP proxynodehub_discovery_subscriptions Current retained subscriptions.
             # TYPE proxynodehub_discovery_subscriptions gauge
             proxynodehub_discovery_subscriptions {current?.Subscriptions.Length ?? 0}
+            # HELP proxynodehub_discovery_search_queries Search queries executed in the last run.
+            # TYPE proxynodehub_discovery_search_queries gauge
+            proxynodehub_discovery_search_queries {current?.SearchQueries ?? 0}
+            # HELP proxynodehub_discovery_search_pages Search pages executed in the last run.
+            # TYPE proxynodehub_discovery_search_pages gauge
+            proxynodehub_discovery_search_pages {current?.SearchPages ?? 0}
+            # HELP proxynodehub_discovery_search_candidates Candidates returned in the last run.
+            # TYPE proxynodehub_discovery_search_candidates gauge
+            proxynodehub_discovery_search_candidates {current?.SearchCandidates ?? 0}
+            # HELP proxynodehub_discovery_search_rate_limit_stops Rate-limit circuit stops in the last run.
+            # TYPE proxynodehub_discovery_search_rate_limit_stops gauge
+            proxynodehub_discovery_search_rate_limit_stops {current?.SearchRateLimitStops ?? 0}
 
             """;
     }
@@ -225,33 +238,53 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
     {
         var found = new Dictionary<string, GitHubRepo>(StringComparer.OrdinalIgnoreCase);
         var failedSearches = 0;
-        var queries = DiscoveryEngine.Queries(settings.InactiveDays, settings.ExtendedSearch);
+        var searchQueries = 0;
+        var searchPages = 0;
+        var searchCandidates = 0;
+        var rateLimitStops = 0;
+        var circuitOpen = false;
+        var maxPages = DiscoveryEngine.SearchPageLimit(settings.SearchPreset);
+        var queries = DiscoveryEngine.Queries(settings.InactiveDays, settings.SearchPreset);
         foreach (var query in queries)
         {
             ct.ThrowIfCancellationRequested();
-            if (settings.ExtendedSearch && github.RateLimitRemaining <= 2)
+            if (github.RateLimitRemaining <= 2)
             {
-                log("GitHub 搜索配额余量不足，扩展查询提前停止。");
+                log("GitHub 搜索配额余量不足，搜索提前停止。");
+                rateLimitStops++;
                 break;
             }
-            try
+            for (var page = 1; page <= maxPages && !circuitOpen; page++)
             {
-                foreach (var repo in await github.SearchReposAsync(query, 100, ct, page: 1))
-                    if (!repo.Fork && !GitHubAnalyzer.IsStale(repo) && exclusions?.Contains(repo.FullName) != true)
-                        found.TryAdd(repo.FullName, repo);
+                searchQueries++;
+                try
+                {
+                    var items = await github.SearchReposAsync(query, 100, ct, page);
+                    searchPages++;
+                    searchCandidates += items.Count;
+                    foreach (var repo in items)
+                        if (!repo.Fork && !GitHubAnalyzer.IsStale(repo) && exclusions?.Contains(repo.FullName) != true)
+                            found.TryAdd(repo.FullName, repo);
+                    if (items.Count < 100) break;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+                {
+                    failedSearches++;
+                    rateLimitStops++;
+                    circuitOpen = true;
+                    log($"搜索请求被限流或拒绝（HTTP {(int)ex.StatusCode}），搜索熔断，本轮停止继续查询。");
+                    break;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+                {
+                    failedSearches++;
+                    log($"搜索请求失败：{ex.GetType().Name}。");
+                    break;
+                }
+                await Task.Delay(TimeSpan.FromSeconds(1), ct);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            {
-                failedSearches++;
-                log($"搜索请求被限流或拒绝（HTTP {(int)ex.StatusCode}），本轮停止继续查询。");
-                break;
-            }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
-            {
-                failedSearches++;
-                log($"搜索请求失败：{ex.GetType().Name}。");
-            }
+            if (circuitOpen) break;
             // Search has a separate per-minute budget, even with a token.
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
         }
@@ -267,7 +300,9 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             .Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length == 0) throw new InvalidDataException("本轮没有验证通过的订阅，保留上次有效结果。");
         return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, result.Failed, github.FailedDownloads)
-        { Health = result.Health };
+        { Health = result.Health, SearchQueries = searchQueries, SearchPages = searchPages,
+            SearchCandidates = searchCandidates, SearchRateLimitStops = rateLimitStops,
+            AllowGist = settings.EnableGist, AllowJsDelivr = settings.EnableJsDelivr };
     }
 
     public static async Task<(RepoInfo[] Repositories, int Failed, Dictionary<string, RepoHealth> Health)> AnalyzeRepositoriesAsync(GitHubService github,
@@ -290,7 +325,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 var outcome = await DiscoveryEngine.AnalyzeAsync(github, repo, ct, log, features);
                 var complete = outcome.CommitsSucceeded && outcome.SubscriptionsSucceeded;
                 if (!complete) Interlocked.Increment(ref failed);
-                repo.Links = repo.Links.Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 && GitHubService.IsAllowedSubscription(l.Url)).ToList();
+                repo.Links = repo.Links.Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 &&
+                    GitHubService.IsAllowedSubscription(l.Url, new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr))).ToList();
                 repo.TotalNodes = GitHubAnalyzer.BestNodeCount(repo);
                 var status = repo.Links.Count > 0 ? (complete ? "valid" : "unknown") : (complete ? "invalid" : "unknown");
                 var reason = status == "valid" ? "" : complete ? "未发现有效订阅" :

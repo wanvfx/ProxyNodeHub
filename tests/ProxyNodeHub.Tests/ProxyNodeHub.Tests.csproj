@@ -15,5 +15,7 @@
     <Compile Include="../CheckerChecks.cs" />
     <Compile Include="../KernelChecks.cs" />
     <Compile Include="../WorkflowChecks.cs" />
+    <Compile Include="../SingBoxChecks.cs" />
+    <Compile Include="../LazyCatChecks.cs" />
   </ItemGroup>
 </Project>

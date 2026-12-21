@@ -1,0 +1,31 @@
+version: 1
+
+project:
+  root: lzcapp
+  build_config: lzc-build.yml
+  package_file: package.yml
+  output: dist/application.lpk
+
+update:
+  strategy: publish
+  version_source:
+    type: image
+    image: app
+    bump: patch
+
+images:
+  - id: app
+    target: service
+    service: app
+    source: docker.io/zoyayaya/proxynodehub
+    channel: custom
+    sort: created
+    tag_regex: '^latest$'
+    delivery:
+      mode: direct
+
+stores:
+  official:
+    enabled: false
+  private:
+    enabled: false

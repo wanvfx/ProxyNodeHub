@@ -25,7 +25,10 @@ var settings = new DiscoverySettings(
     AutoRefresh: false,
     AnalysisConcurrency: Math.Clamp(ArgInt("--concurrency", 1), 1, 10),
     DownloadMirror: Arg("--mirror", ""),
-    ExtendedSearch: args.Contains("--extended"));
+    ExtendedSearch: args.Contains("--extended") || Arg("--preset", "default") == "extended",
+    SearchPreset: Arg("--preset", args.Contains("--extended") ? "extended" : "default"),
+    EnableGist: args.Contains("--gist"),
+    EnableJsDelivr: args.Contains("--jsdelivr"));
 
 Directory.CreateDirectory(stateDir);
 Directory.CreateDirectory(outputDir);
@@ -51,7 +54,8 @@ try
 {
     var store = new StateStore(stateDir, settings);
     var features = new FeatureLibrary(stateDir);
-    using var github = new GitHubService(Environment.GetEnvironmentVariable("GITHUB_TOKEN"), restrictPublicSources: true);
+    using var github = new GitHubService(Environment.GetEnvironmentVariable("GITHUB_TOKEN"), restrictPublicSources: true,
+        externalSources: new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr));
     await github.ConfigurePublicMirrorAsync(settings.DownloadMirror, ct);
     void Log(string message) => Console.WriteLine($"[{DateTimeOffset.UtcNow:HH:mm:ss}] {message}");
     void Progress(int done, int total) => Log($"分析进度 {done}/{total}");
@@ -134,6 +138,9 @@ static void PrintUsage()
           --mirror NAME           Fixed mirror name (default: direct)
           --explore               Apply search-memory/favorite exclusions
           --extended              Use the quota-aware extended query preset
+          --preset NAME           default|extended|protocol|region (default: default)
+          --gist                  Allow precise public Gist raw sources
+          --jsdelivr              Allow precise public jsDelivr GH sources
           --recheck NAMES         Comma-separated owner/repo names to recheck
           --format links|json     Output format (default: links)
           --help                  Show this help

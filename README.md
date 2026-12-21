@@ -191,6 +191,12 @@ sub-urls-remote:
 
 使用环境配置时，预先将检测器 API Key 放入宿主的同名环境变量。Web通过固定协议提供状态、结果、开始/停止、脱敏日志和版本；支持无凭据参数白名单编辑、来源显式追加，以及原检测器生成的Clash/Mihomo/Base64下载。手动私密来源不会进入公开清单。原始YAML只留在服务端合并，不回传浏览器，未改字段及未知键原文保留。上游没有CAS，不要同时在其他管理台编辑；端口等参数可能仍需管理员重启检测器。完整配置、进程和升级由独立检测器管理，不挂Docker socket，也不从结果重建凭据。环境变量可被Docker管理员查看，须保护宿主权限。
 
+### LazyCat 微服
+
+`lzcapp/` 提供 LazyCat LPK 包配置。应用使用当前 Docker Hub 镜像，显式以非 root 用户运行，管理密码由 LazyCat `stable_secret` 生成，不写入仓库。
+
+`.github/workflows/lazycat.yml` 每日检查 `zoyayaya/proxynodehub:latest` 的 digest；变化时自动递增 patch 版本、构建并校验 LPK，然后创建版本 Release 上传资产。digest 不变时幂等跳过。官方与私有商店提交默认关闭，确认审核要求后再显式启用。
+
 ### GitHub Actions 与镜像发布
 
 `.github/workflows/build.yml` 对 PR、main/master 推送及手动运行执行核心/Web回归、前端检查、Windows客户端发布、Linux amd64/arm64 Docker 构建和HTTP/重启冒烟。全部通过后才将同一测试镜像推送 Docker Hub；不重新构建待发布镜像。PR及其他分支的手动构建不发布。

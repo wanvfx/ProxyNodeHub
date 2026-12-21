@@ -281,24 +281,34 @@ public static partial class SubscriptionFinder
     }
 
     /// <summary>解析 README 中的 raw.githubusercontent.com 订阅链接</summary>
-    private static async Task<List<SubscriptionLink>> ParseReadmeLinks(
+    internal static async Task<List<SubscriptionLink>> ParseReadmeLinks(
         GitHubService github, string? readme, CancellationToken ct)
     {
         var result = new List<SubscriptionLink>();
         if (string.IsNullOrEmpty(readme) || readme.Length < 50) return result;
 
-        var regex = new Regex(
-            @"https?://raw\.githubusercontent\.com/([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
-            RegexOptions.IgnoreCase);
+        var candidates = new List<(Regex Regex, int PathGroup)>
+        {
+            (new Regex(@"https?://raw\.githubusercontent\.com/([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
+                RegexOptions.IgnoreCase), 3)
+        };
+        if (github.ExternalSources.AllowGist)
+            candidates.Add((new Regex(@"https://gist\.githubusercontent\.com/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9]+)/raw/([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
+                RegexOptions.IgnoreCase), 4));
+        if (github.ExternalSources.AllowJsDelivr)
+            candidates.Add((new Regex(@"https://(?:cdn|fastly|testingcf)\.jsdelivr\.net/gh/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)@([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
+                RegexOptions.IgnoreCase), 4));
 
         var seen = new HashSet<string>();
-        foreach (Match match in regex.Matches(readme))
+        foreach (var candidate in candidates)
         {
+            foreach (Match match in candidate.Regex.Matches(readme))
+            {
             var url = match.Value.TrimEnd('.', ')');
             if (seen.Contains(url)) continue;
             seen.Add(url);
 
-            var path = match.Groups[3].Value;
+            var path = match.Groups[candidate.PathGroup].Value;
             if (IsNonNodeFile(path)) continue;
 
             var content = await github.GetUrlAsync(url, ct);
@@ -306,7 +316,6 @@ public static partial class SubscriptionFinder
 
             var count = NodeParser.CountNodes(content);
             if (count <= 0) continue;
-            if (result.Count >= 5) break;
 
             result.Add(new SubscriptionLink
             {
@@ -314,6 +323,8 @@ public static partial class SubscriptionFinder
                 Url = url, Type = DetectType(path),
                 NodeCount = count, IsValid = true, IsAnalyzed = true
             });
+                if (result.Count >= 5) return result;
+            }
         }
 
         return result;

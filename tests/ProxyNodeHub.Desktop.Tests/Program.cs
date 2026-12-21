@@ -17,7 +17,10 @@ internal static class Program
             await CheckKernelInstallGate();
             CheckDiskFailure();
             CheckCountryFilter();
-            CheckSpeedPanelState();
+        CheckSpeedPanelState();
+        Check(MainForm.SourceHealthRank("valid") > MainForm.SourceHealthRank("unknown") &&
+            MainForm.SourceHealthRank("unknown") > MainForm.SourceHealthRank("invalid"),
+            "Desktop source health sort order");
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally

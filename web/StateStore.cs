@@ -6,7 +6,8 @@ namespace ProxyNodeHub.Web;
 public sealed record DiscoverySettings(int RefreshHours = 6, int RepoCount = 10,
     int InactiveDays = 7, bool AutoRefresh = true, int AnalysisConcurrency = 1,
     bool SkipSearched = false, bool SkipFavorites = false, int SearchHistoryDays = 1,
-    int LogRetentionDays = 7, string DownloadMirror = "", bool ExtendedSearch = false)
+    int LogRetentionDays = 7, string DownloadMirror = "", bool ExtendedSearch = false,
+    string SearchPreset = "default", bool EnableGist = false, bool EnableJsDelivr = false)
 {
     public void Validate()
     {
@@ -16,6 +17,8 @@ public sealed record DiscoverySettings(int RefreshHours = 6, int RepoCount = 10,
         if (DownloadMirror is null || (DownloadMirror != "auto" && DownloadMirror.Length > 0 &&
             !GitHubService.PublicMirrors.Any(m => m.Name == DownloadMirror)))
             throw new ArgumentException("请选择直连、自动或列表中的固定镜像。");
+        if (SearchPreset is not ("default" or "extended" or "protocol" or "region"))
+            throw new ArgumentException("搜索预设仅支持 default、extended、protocol 或 region。");
     }
 }
 
@@ -23,11 +26,17 @@ public sealed record DiscoverySnapshot(DateTimeOffset GeneratedAt, RepoInfo[] Re
     string[] Subscriptions, int FailedSearches = 0, int FailedRepositories = 0, int FailedDownloads = 0)
 {
     public Dictionary<string, RepoHealth> Health { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public int SearchQueries { get; init; }
+    public int SearchPages { get; init; }
+    public int SearchCandidates { get; init; }
+    public int SearchRateLimitStops { get; init; }
+    public bool AllowGist { get; init; }
+    public bool AllowJsDelivr { get; init; }
 
     public void Validate()
     {
         if (GeneratedAt == default || Repositories is null || Subscriptions is not { Length: > 0 } ||
-            Subscriptions.Any(u => !GitHubService.IsAllowedSubscription(u)) ||
+            Subscriptions.Any(u => !GitHubService.IsAllowedSubscription(u, new ExternalSourceOptions(AllowGist, AllowJsDelivr))) ||
             Repositories.Any(r => r is null || string.IsNullOrWhiteSpace(r.FullName) || r.Links is null))
             throw new InvalidDataException("有效订阅快照为空或格式错误，拒绝覆盖。");
     }
@@ -159,7 +168,12 @@ public sealed class StateStore
                     .Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0)
                     .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
                     .Distinct(StringComparer.Ordinal).ToArray();
-                var snapshot = new DiscoverySnapshot(run.FinishedAt, updated, urls) { Health = health ?? new() };
+                var snapshot = new DiscoverySnapshot(run.FinishedAt, updated, urls)
+                {
+                    Health = health ?? new(),
+                    AllowGist = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsGistSubscription(l.Url)),
+                    AllowJsDelivr = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url))
+                };
                 snapshot.Validate();
                 next = MergeSnapshot(state, snapshot);
             }
@@ -203,7 +217,9 @@ public sealed class StateStore
         {
             Current = snapshot with { Repositories = repos,
                 Subscriptions = (source.Current?.Subscriptions ?? []).Where(u => !replacedUrls.Contains(u) || untouchedUrls.Contains(u))
-                    .Concat(snapshot.Subscriptions).Distinct(StringComparer.Ordinal).ToArray(), Health = health },
+                    .Concat(snapshot.Subscriptions).Distinct(StringComparer.Ordinal).ToArray(), Health = health,
+                AllowGist = snapshot.AllowGist || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGistSubscription(l.Url)),
+                AllowJsDelivr = snapshot.AllowJsDelivr || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url)) },
             Favorites = source.Favorites.Where(r => !invalid.Contains(r.FullName))
                 .Select(r => replacements.GetValueOrDefault(r.FullName) ?? r).ToArray()
         };

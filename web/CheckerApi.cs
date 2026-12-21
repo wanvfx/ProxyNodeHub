@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http;
 using ProxyNodeHub;
 
 namespace ProxyNodeHub.Web;
@@ -26,13 +27,17 @@ public static class CheckerApi
         api.MapPost("/sources", (CheckerSourcesRequest request, SubsCheckClient checker, StateStore store, CancellationToken ct) =>
         {
             var state = store.State;
+            var options = new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr);
             var repos = (request.Current ? state.Current?.Repositories ?? [] : [])
                 .Concat(request.Favorites ? state.Favorites : []);
-            var urls = repos.SelectMany(repo => repo.Links.Where(link => link.IsValid && link.IsAnalyzed && link.NodeCount > 0)
+            var urls = repos.SelectMany(repo => repo.Links.Where(link => link.IsValid && link.IsAnalyzed && link.NodeCount > 0 &&
+                GitHubService.IsAllowedSubscription(link.Url, options))
                 .Select(link => new UriBuilder(link.Url) { Fragment = repo.FullName }.Uri.AbsoluteUri)).ToArray();
             return checker.AddSourcesAsync(request, urls, ct);
         });
         api.MapGet("/download", (string format, SubsCheckClient checker, CancellationToken ct) => checker.DownloadAsync(format, ct));
+        api.MapPost("/country-filter", (CheckerCountryRequest request, SubsCheckClient checker, CancellationToken ct) =>
+            checker.ApplyCountryFilterAsync(request.Country, ct));
     }
 }
 
@@ -41,6 +46,8 @@ public sealed record CheckerSourcesRequest(string Revision, bool Current, bool F
 {
     public override string ToString() => "CheckerSourcesRequest { ManualUrls = [redacted] }";
 }
+
+public sealed record CheckerCountryRequest(string Country);
 
 public sealed class SubsCheckClient(ConnectionStore connections) : IDisposable
 {
@@ -103,6 +110,24 @@ public sealed class SubsCheckClient(ConnectionStore connections) : IDisposable
         }).Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length == 0) throw new ArgumentException("所选范围没有有效订阅，请选择来源或填写订阅链接。");
         return UpdateAsync(request.Revision, config => config.AddSources(urls), ct);
+    }
+
+    public async Task<IResult> ApplyCountryFilterAsync(string country, CancellationToken ct)
+    {
+        var filter = CheckerConfig.CountryFilter(country);
+        var connection = connections.GetChecker();
+        if (!connection.Configured) return Unconfigured();
+        var yaml = await ReadConfigAsync(connection, ct);
+        var revision = Revision(connection, yaml);
+        var update = await UpdateAsync(revision, config => config.Apply(
+            new Dictionary<string, JsonElement>
+            {
+                ["filter"] = JsonSerializer.SerializeToElement(filter),
+                ["rename-node"] = JsonSerializer.SerializeToElement(true)
+            }), ct);
+        if (update is not IStatusCodeHttpResult { StatusCode: 204 }) return update;
+        _ = await JsonAsync(connection, "api/trigger-check", true, null, ct);
+        return Results.Ok(new { message = $"已应用 {country} 节点过滤、启用归属地查询并开始检测。", filter });
     }
 
     private async Task<IResult> UpdateAsync(string revision, Func<CheckerConfig, string> change, CancellationToken ct)

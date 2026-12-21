@@ -6,16 +6,27 @@ public sealed record AnalysisResult(bool CommitsSucceeded, bool SubscriptionsSuc
 public static class DiscoveryEngine
 {
     public static string[] Queries(int days = 7, bool extended = false)
+        => Queries(days, extended ? "extended" : "default");
+
+    public static string[] Queries(int days, string preset)
     {
         var since = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-dd");
         var queries = new[] { "v2ray nodes", "free proxy subscription", "clash nodes", "免费节点",
             "v2ray 订阅", "free v2ray", "trojan nodes", "sing-box subscription" };
-        if (extended)
+        if (preset == "extended")
             queries = queries.Concat(new[] { "vless reality", "hysteria2", "anytls", "mihomo",
                 "telegram-configs", "clash subscription", "free proxy sub", "节点 订阅" }).ToArray();
+        else if (preset == "protocol")
+            queries = ["vless reality", "vmess", "trojan", "shadowsocks", "hysteria2", "anytls", "tuic", "sing-box"];
+        else if (preset == "region")
+            queries = ["美国 节点", "日本 节点", "香港 节点", "新加坡 节点", "台湾 节点", "US proxy", "Japan proxy"];
+        else if (preset != "default")
+            throw new ArgumentException("不支持的搜索预设。");
         return queries
             .Select(q => $"{q} pushed:>{since}").ToArray();
     }
+
+    public static int SearchPageLimit(string preset) => preset == "extended" ? 2 : 1;
 
     public static async Task<AnalysisResult> AnalyzeAsync(GitHubService github, RepoInfo repo, CancellationToken ct,
         Action<string>? log = null, FeatureLibrary? library = null)
@@ -116,6 +127,23 @@ public static class DiscoveryEngine
                     if (IsRateLimited(ex)) break;
                 }
             }
+        }
+
+        var sourceValid = subscriptionsSucceeded && repo.Links.Count > 0;
+        var sourceInvalid = subscriptionsSucceeded && repo.Links.Count == 0;
+        repo.SourceStatus = sourceValid ? "valid" : sourceInvalid ? "invalid" : "unknown";
+        if (sourceValid)
+        {
+            repo.LastSourceSuccessAt = DateTimeOffset.UtcNow;
+            repo.SourceConsecutiveFailures = 0;
+            repo.SourceFailureReason = "";
+        }
+        else
+        {
+            repo.LastSourceFailureAt = DateTimeOffset.UtcNow;
+            repo.SourceConsecutiveFailures = Math.Max(0, repo.SourceConsecutiveFailures) + 1;
+            repo.SourceFailureReason = sourceInvalid ? "未发现有效订阅" :
+                !commitsSucceeded ? "提交历史获取失败" : "订阅探测未完成";
         }
 
         repo.Score = GitHubAnalyzer.CalculateScore(repo);

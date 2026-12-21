@@ -220,9 +220,11 @@ function startWorkspace() {
   let checkerConfig = null;
   const settingsFields = {
     refreshHours: "refresh-hours", repoCount: "repo-count", inactiveDays: "inactive-days",
+    searchPreset: "search-preset",
     analysisConcurrency: "analysis-concurrency", logRetentionDays: "log-retention-days",
     searchHistoryDays: "search-history-days", downloadMirror: "download-mirror",
     autoRefresh: "auto-refresh", skipSearched: "skip-searched", skipFavorites: "skip-favorites",
+    enableGist: "enable-gist", enableJsDelivr: "enable-jsdelivr",
   };
   const viewPreferenceKey = "proxynodehub.view.v1";
   const viewPreferenceNote = $("view-preferences-note").textContent;
@@ -1219,6 +1221,15 @@ function startWorkspace() {
     } catch (error) { if (current(generation)) notice(error.message, true); }
     finally { if (current(generation)) { checkerRunRequest = false; renderCheckerData(); } }
   });
+
+  $("checker-country-run").addEventListener("click", () => action($("checker-country-run"), async generation => {
+    const country = $("checker-export-country").value;
+    if (!await confirmChange(`将替换 subs-check 的 filter 为 ${country} 节点过滤、启用归属地查询，并开始一次检测？`, generation)) return;
+    await request("/api/checker/country-filter", { method: "POST", body: { country } });
+    if (!current(generation)) return;
+    text("checker-message", `已应用 ${country} 过滤并开始检测；完成后下载 Clash 或 Base64 产物。`);
+    await readChecker();
+  }, "checker-message"));
 
   for (const [formId, kind, prefix] of [["github-form", "github", "github"], ["connection-form", "checker", "connection"]]) {
     $(formId).addEventListener("submit", async event => {

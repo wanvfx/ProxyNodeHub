@@ -182,6 +182,37 @@ try
     }
     Check(rawRequests.Count == 2 && GitHubService.IsAllowedSubscription("https://nodes.udptoos.com/subscriptions/base64.txt"),
         "Blocked URLs never reach HTTP and supported external source remains allowed");
+    const string gist = "https://gist.githubusercontent.com/fixture/abcdef123456/raw/main/sub.txt";
+    const string jsdelivr = "https://cdn.jsdelivr.net/gh/fixture/repo@main/sub.txt";
+    Check(!GitHubService.IsAllowedSubscription(gist) && !GitHubService.IsAllowedSubscription(jsdelivr),
+        "External sources are disabled by default");
+    Check(GitHubService.IsAllowedSubscription(gist, new ExternalSourceOptions(AllowGist: true)) &&
+        GitHubService.IsAllowedSubscription(jsdelivr, new ExternalSourceOptions(AllowJsDelivr: true)),
+        "Explicit external source options allow precise raw paths");
+    Check(!GitHubService.IsAllowedSubscription(gist + "?secret=x", new ExternalSourceOptions(AllowGist: true)) &&
+        !GitHubService.IsAllowedSubscription("https://cdn.jsdelivr.net/gh/fixture/repo@main/../../private",
+            new ExternalSourceOptions(AllowJsDelivr: true)),
+        "External source validation rejects query strings and traversal paths");
+    var externalRequests = 0;
+    using var external = new GitHubService(restrictPublicSources: true,
+        apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
+        rawHandler: new StubHandler((_, _) =>
+        {
+            externalRequests++;
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("http://127.0.0.1/private");
+            return Task.FromResult(response);
+        }), externalSources: new ExternalSourceOptions(AllowGist: true));
+    Check(await external.GetUrlAsync(gist) == null && externalRequests == 1,
+        "External source redirects are never followed");
+    using var readmeExternal = new GitHubService(restrictPublicSources: true,
+        apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
+        rawHandler: new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        { Content = new StringContent(node) })), externalSources: new ExternalSourceOptions(true, true));
+    var externalLinks = await SubscriptionFinder.ParseReadmeLinks(readmeExternal,
+        $"README with public nodes\n{gist}\n{jsdelivr}\n", default);
+    Check(externalLinks.Count == 2 && externalLinks.Any(l => l.Url == gist) && externalLinks.Any(l => l.Url == jsdelivr),
+        "README parsing discovers enabled Gist and jsDelivr sources");
     var cacheHits = 0;
     using var cached = new GitHubService(restrictPublicSources: true,
         apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
@@ -263,8 +294,17 @@ try
     Check(analysis.CommitsSucceeded && analysis.SubscriptionsSucceeded && analyzed.CommitsAnalyzed &&
         analyzed.TotalNodes == 2 && analyzed.Score == GitHubAnalyzer.CalculateScore(analyzed),
         "Both hosts share commit, subscription, node-count and score orchestration");
+    Check(analyzed.SourceStatus == "valid" && analyzed.LastSourceSuccessAt is not null &&
+        analyzed.SourceConsecutiveFailures == 0,
+        "Shared analysis records valid source health for desktop and Web");
     Check(DiscoveryEngine.Queries().Length == 8 && DiscoveryEngine.Queries(extended: true).Length == 16,
         "Shared and extended search query presets");
+    Check(DiscoveryEngine.Queries(7, "protocol").Length == 8 &&
+        DiscoveryEngine.Queries(7, "region").Length == 7,
+        "Protocol and region search presets");
+    Check(DiscoveryEngine.SearchPageLimit("default") == 1 &&
+        DiscoveryEngine.SearchPageLimit("extended") == 2,
+        "Only the extended preset permits a controlled second page");
 
     using var cancelled = new CancellationTokenSource();
     using var cancelling = new GitHubService(restrictPublicSources: true,
@@ -291,6 +331,8 @@ await DiscoveryChecks.RunAsync();
 await CheckerChecks.RunAsync();
 await KernelChecks.RunAsync();
 await WorkflowChecks.RunAsync();
+await SingBoxChecks.RunAsync();
+await LazyCatChecks.RunAsync();
 
 sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
 {

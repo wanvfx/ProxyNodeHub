@@ -43,7 +43,9 @@ public static class Api
         {
             var state = store.State;
             var repos = favorites == true ? state.Favorites : state.Current?.Repositories ?? [];
-            var urls = repos.SelectMany(r => r.Links).Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0)
+            var options = new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr);
+            var urls = repos.SelectMany(r => r.Links).Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0 &&
+                GitHubService.IsAllowedSubscription(l.Url, options))
                 .Select(l => l.Url).Distinct(StringComparer.Ordinal).ToArray();
             if (urls.Length == 0) return Results.Problem(statusCode: 422, title: "当前范围没有可导出的订阅。");
             if (format == "json") return Results.File(JsonSerializer.SerializeToUtf8Bytes(repos,

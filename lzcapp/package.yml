@@ -1,0 +1,15 @@
+package: cloud.lazycat.app.proxynodehub
+version: 1.1.0
+name: ProxyNodeHub
+description: Discover, deduplicate and export public proxy subscriptions with Web, desktop and Headless clients.
+author: wanvfx
+license: MIT
+homepage: https://github.com/wanvfx/ProxyNodeHub
+min_os_version: 1.5.0
+locales:
+  zh:
+    name: ProxyNodeHub
+    description: 发现、去重并导出公开代理订阅，支持 Web、桌面和 Headless。
+  en:
+    name: ProxyNodeHub
+    description: Discover, deduplicate and export public proxy subscriptions.

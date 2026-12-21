@@ -38,3 +38,5 @@ secrets/
 
 # 内部文档（不发布到仓库）
 docs/
+*.lpk
+lzcapp/dist/

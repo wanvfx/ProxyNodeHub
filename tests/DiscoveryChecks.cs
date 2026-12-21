@@ -55,6 +55,13 @@ public static class DiscoveryChecks
             var invalidUrl = Repo("fixture/private");
             invalidUrl.Links[0].Url = "http://127.0.0.1/private";
             Check(DiscoveryApi.SubscriptionUrls([invalidUrl]).Length == 0, "Exports never include unsupported URLs.");
+            var externalRepo = Repo("fixture/external");
+            externalRepo.Links[0].Url = "https://gist.githubusercontent.com/fixture/abcdef123456/raw/main/sub.txt";
+            Throws<InvalidDataException>(() => new DiscoverySnapshot(at, [externalRepo],
+                DiscoveryApi.SubscriptionUrls([externalRepo], new ExternalSourceOptions(AllowGist: true))).Validate());
+            new DiscoverySnapshot(at, [externalRepo],
+                DiscoveryApi.SubscriptionUrls([externalRepo], new ExternalSourceOptions(AllowGist: true)))
+            { AllowGist = true }.Validate();
             var shared = Repo("fixture/shared");
             var other = Repo("fixture/other");
             other.Links[0].Url = shared.Links[0].Url;
@@ -80,7 +87,7 @@ public static class DiscoveryChecks
                 settings with { SearchHistoryDays = 0 }, settings with { SearchHistoryDays = 31 },
                 settings with { LogRetentionDays = 0 }, settings with { LogRetentionDays = 31 },
                 settings with { DownloadMirror = "http://127.0.0.1/" }, settings with { DownloadMirror = null! },
-                settings with { RepoCount = 101 } })
+                settings with { RepoCount = 101 }, settings with { SearchPreset = "unknown" } })
                 Throws<ArgumentException>(() => store.SaveSettings(invalid));
             store.SaveSettings(settings with { RepoCount = 100, AnalysisConcurrency = 10, DownloadMirror = "auto" });
             store.SaveSettings(settings with { SkipSearched = true, SkipFavorites = true });
@@ -91,6 +98,20 @@ public static class DiscoveryChecks
                 "Default exploration options do not silently exclude sources.");
             Check(StateStore.ExplorationExclusions(store.State with { Settings = settings with { SkipSearched = true } },
                 DateTimeOffset.UtcNow.AddDays(2)).Count == 0, "Search memory expires at its configured lifetime.");
+
+            var metricStore = new StateStore(Path.Combine(root, "metrics"), settings);
+            metricStore.FinishRun(snapshot with { SearchQueries = 3, SearchPages = 4,
+                SearchCandidates = 301, SearchRateLimitStops = 1 }, run);
+            using (var metricWorker = new DiscoveryWorker(metricStore, new FeatureLibrary(Path.Combine(root, "metrics-features")),
+                ConnectionChecks.CreateStore(Path.Combine(root, "metrics-connections")), NullLogger<DiscoveryWorker>.Instance))
+            {
+                var metrics = metricWorker.MetricsText(metricStore);
+                Check(metrics.Contains("proxynodehub_discovery_search_queries 3") &&
+                    metrics.Contains("proxynodehub_discovery_search_pages 4") &&
+                    metrics.Contains("proxynodehub_discovery_search_candidates 301") &&
+                    metrics.Contains("proxynodehub_discovery_search_rate_limit_stops 1"),
+                    "Search quota metrics are exported.");
+            }
 
             using (var worker = new DiscoveryWorker(store, new FeatureLibrary(Path.Combine(root, "features")),
                 ConnectionChecks.CreateStore(Path.Combine(root, "connections")), NullLogger<DiscoveryWorker>.Instance))
@@ -169,6 +190,7 @@ public static class DiscoveryChecks
             await CheckAnalysisAsync(Path.Combine(root, "analysis"));
             await CheckSourceHealthAsync(Path.Combine(root, "source-health"));
             await CheckRateLimitAsync(Path.Combine(root, "rate-limit"));
+            await CheckPaginationAsync(Path.Combine(root, "pagination"));
             await CheckMirrorsAsync();
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -356,6 +378,46 @@ public static class DiscoveryChecks
             "Permanent HTTP failures are not retried inside repository analysis.");
         Check(messages.All(m => !m.Contains("重试", StringComparison.Ordinal)),
             "Permanent HTTP failures stop the retry loop immediately.");
+    }
+
+    private static async Task CheckPaginationAsync(string directory)
+    {
+        const string nodes = "vless://11111111-1111-1111-1111-111111111111@example.test:443?security=tls#synthetic";
+        var searchCalls = 0;
+        object Items(int count, int offset) => new
+        {
+            items = Enumerable.Range(offset, count).Select(i => new
+            {
+                full_name = $"fixture/repo{i}", description = "synthetic proxy nodes", stargazers_count = 1,
+                forks_count = 0, fork = false, pushed_at = DateTime.UtcNow.ToString("O"),
+                created_at = DateTime.UtcNow.AddDays(-30).ToString("O"), default_branch = "main"
+            })
+        };
+        using var github = new GitHubService("synthetic-token", true,
+            new Handler((request, _) =>
+            {
+                if (request.RequestUri!.AbsolutePath.StartsWith("/search/repositories", StringComparison.Ordinal))
+                {
+                    var call = Interlocked.Increment(ref searchCalls);
+                    if (call <= 2)
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(JsonSerializer.Serialize(call == 1 ? Items(100, 0) : Items(1, 100))) });
+                    var limited = new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    limited.Headers.Add("X-RateLimit-Remaining", "0");
+                    return Task.FromResult(limited);
+                }
+                if (request.RequestUri.AbsolutePath.EndsWith("/commits", StringComparison.Ordinal))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"tree\":[]}") });
+            }),
+            new Handler((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("README.md", StringComparison.Ordinal) ? "" : nodes) })));
+        var snapshot = await DiscoveryWorker.DiscoverAsync(github,
+            new DiscoverySettings(AutoRefresh: false, RepoCount: 1, ExtendedSearch: true, SearchPreset: "extended"),
+            new FeatureLibrary(directory), _ => { }, (_, _) => { }, CancellationToken.None);
+        Check(snapshot.SearchQueries == 3 && snapshot.SearchPages == 2 && snapshot.SearchCandidates == 101 &&
+            snapshot.SearchRateLimitStops == 1 && searchCalls == 3,
+            $"Extended discovery reads a controlled second page and opens the circuit on 403 (queries={snapshot.SearchQueries}, pages={snapshot.SearchPages}, candidates={snapshot.SearchCandidates}, stops={snapshot.SearchRateLimitStops}, calls={searchCalls})");
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
