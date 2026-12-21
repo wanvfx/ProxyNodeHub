@@ -127,22 +127,29 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -t proxynodehub:ci-arm64 .
-          docker run -d --name proxynodehub-ci-arm64 -p 127.0.0.1:8390:8080 \
+          docker run -d --platform linux/arm64 --name proxynodehub-ci-arm64 -p 127.0.0.1:8390:8080 \
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
             -v proxynodehub-ci-arm64:/data -e AUTO_REFRESH=false \
             -e ADMIN_PASSWORD=synthetic-test-password-only proxynodehub:ci-arm64
           arm_ready=false
-          for attempt in {1..30}; do
+          for attempt in {1..90}; do
+            if curl -fsS http://127.0.0.1:8390/live; then arm_ready=true; break; fi
+            sleep 2
+          done
+          if [[ "$arm_ready" != true ]]; then
+            docker ps -a
+            docker inspect proxynodehub-ci-arm64 || true
+            docker logs proxynodehub-ci-arm64 || true
+            exit 1
+          fi
+          BASE_URL=http://127.0.0.1:8390 node tests/http-smoke.mjs
+          docker restart proxynodehub-ci-arm64
+          arm_ready=false
+          for attempt in {1..90}; do
             if curl -fsS http://127.0.0.1:8390/live; then arm_ready=true; break; fi
             sleep 2
           done
           if [[ "$arm_ready" != true ]]; then docker logs proxynodehub-ci-arm64; exit 1; fi
-          BASE_URL=http://127.0.0.1:8390 node tests/http-smoke.mjs
-          docker restart proxynodehub-ci-arm64
-          for attempt in {1..30}; do
-            if curl -fsS http://127.0.0.1:8390/live; then break; fi
-            sleep 2
-          done
           BASE_URL=http://127.0.0.1:8390 node tests/http-smoke.mjs
           docker tag proxynodehub:ci-arm64 "$arm64"
           docker push "$arm64"
