@@ -16,6 +16,10 @@ public sealed class SpeedResultPanel : UserControl
 {
     /// <summary>结果区标题行高度。</summary>
     private const int HeadH = 34;
+    /// <summary>结果筛选行高度。</summary>
+    private const int FilterH = 30;
+    /// <summary>结果区标题与筛选总高度。</summary>
+    private const int HeaderH = HeadH + FilterH;
     /// <summary>一张节点卡片高度（三行 + 间距）。</summary>
     private const int CardH = 57;
     /// <summary>结果区最高占多少，再高就内部滚动，别把日志挤没了。</summary>
@@ -25,9 +29,11 @@ public sealed class SpeedResultPanel : UserControl
     private Panel _top = null!;
     private RichTextBox _txtLog = null!;
     private Label _lblSummary = null!;
+    private ComboBox _cmbCountry = null!;
     private CheckBox _chkOnlyPassed = null!;
 
     private List<SpeedTestNode> _nodes = new();
+    private bool _refreshingCountries;
 
     public SpeedResultPanel()
     {
@@ -42,28 +48,18 @@ public sealed class SpeedResultPanel : UserControl
         // ── 上半：结果 ──
         // 高度不再写死 300：没有结果时也得占 300px，勾选框下面就空一大块，
         // 日志被挤到最底下。改成跟着内容走，见 Render() 末尾的 AdjustTop()。
-        var top = new Panel { Dock = DockStyle.Top, Height = HeadH, BackColor = Theme.PaperHi };
+        var top = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, Height = HeaderH, BackColor = Theme.PaperHi,
+            ColumnCount = 1, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0)
+        };
+        top.RowStyles.Add(new RowStyle(SizeType.Absolute, HeadH));
+        top.RowStyles.Add(new RowStyle(SizeType.Absolute, FilterH));
+        top.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _top = top;
 
         var head = new Panel { Dock = DockStyle.Top, Height = HeadH, BackColor = Theme.PaperHi,
             Padding = new Padding(10, 5, 8, 0) };
-
-        // 右侧勾选框：用 RightToLeft 的 FlowLayout 靠右，不手算坐标 ——
-        // 手算 head.Width 在构造期还是 0，会把控件推到负坐标。
-        var headFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0),
-        };
-        _chkOnlyPassed = new CheckBox
-        {
-            Text = "仅看通过", Font = Fonts.Mono8, ForeColor = Theme.InkMid,
-            AutoSize = true, FlatStyle = FlatStyle.Flat, Checked = false,
-            Margin = new Padding(0, 3, 0, 0), Padding = new Padding(0),
-        };
-        _chkOnlyPassed.CheckedChanged += (s, e) => Render();
-        headFlow.Controls.Add(_chkOnlyPassed);
-        head.Controls.Add(headFlow);
 
         head.Controls.Add(new Label
         {
@@ -76,15 +72,47 @@ public sealed class SpeedResultPanel : UserControl
             AutoSize = true, Location = new Point(70, 9)
         };
         head.Controls.Add(_lblSummary);
-        top.Controls.Add(head);
+
+        var filterBar = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PaperHi,
+            Padding = new Padding(10, 2, 8, 0) };
+        var filterFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false, BackColor = Color.Transparent, Margin = new Padding(0)
+        };
+        filterFlow.Controls.Add(new Label
+        {
+            Text = "地区", Font = Fonts.Mono8, ForeColor = Theme.InkMid,
+            AutoSize = true, Margin = new Padding(0, 5, 4, 0)
+        });
+        _cmbCountry = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, Width = 108,
+            Font = Fonts.Mono8, ForeColor = Theme.Ink, BackColor = Theme.PaperHi,
+            FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 1, 8, 0)
+        };
+        _cmbCountry.Items.Add("全部地区");
+        _cmbCountry.SelectedIndex = 0;
+        _cmbCountry.SelectedIndexChanged += (s, e) => { if (!_refreshingCountries) Render(); };
+        filterFlow.Controls.Add(_cmbCountry);
+        _chkOnlyPassed = new CheckBox
+        {
+            Text = "仅看通过", Font = Fonts.Mono8, ForeColor = Theme.InkMid,
+            AutoSize = true, FlatStyle = FlatStyle.Flat, Checked = false,
+            Margin = new Padding(0, 4, 0, 0), Padding = new Padding(0),
+        };
+        _chkOnlyPassed.CheckedChanged += (s, e) => Render();
+        filterFlow.Controls.Add(_chkOnlyPassed);
+        filterBar.Controls.Add(filterFlow);
 
         _listHost = new Panel
         {
             Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.PaperHi,
             Padding = new Padding(0, 2, 0, 0),
         };
-        top.Controls.Add(_listHost);
-        Controls.Add(top);
+        top.Controls.Add(head, 0, 0);
+        top.Controls.Add(filterBar, 0, 1);
+        top.Controls.Add(_listHost, 0, 2);
 
         // ── 下半：日志 ──
         var bottom = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PaperHi };
@@ -135,6 +163,8 @@ public sealed class SpeedResultPanel : UserControl
         bottom.Controls.Add(_txtLog);
         bottom.Controls.Add(logHead);
         Controls.Add(bottom);
+        top.BringToFront();
+        Controls.Add(top);
     }
 
     // ══════════════════ 结果 ══════════════════
@@ -142,7 +172,32 @@ public sealed class SpeedResultPanel : UserControl
     public void SetNodes(List<SpeedTestNode> nodes)
     {
         _nodes = nodes ?? new List<SpeedTestNode>();
+        RefreshCountryOptions();
         Render();
+    }
+
+    private void RefreshCountryOptions()
+    {
+        if (_cmbCountry == null || _cmbCountry.IsDisposed) return;
+        var selected = _cmbCountry.SelectedItem as string;
+        var countries = _nodes.Select(n => n.Country?.Trim().ToUpperInvariant())
+            .Where(c => !string.IsNullOrEmpty(c)).Select(c => c!).Distinct(StringComparer.Ordinal)
+            .OrderBy(c => c, StringComparer.Ordinal).ToList();
+        _refreshingCountries = true;
+        try
+        {
+            _cmbCountry.BeginUpdate();
+            _cmbCountry.Items.Clear();
+            _cmbCountry.Items.Add("全部地区");
+            if (_nodes.Any(n => string.IsNullOrWhiteSpace(n.Country))) _cmbCountry.Items.Add("未知地区");
+            foreach (var country in countries) _cmbCountry.Items.Add(country);
+            _cmbCountry.SelectedItem = selected != null && _cmbCountry.Items.Contains(selected) ? selected : "全部地区";
+        }
+        finally
+        {
+            _cmbCountry.EndUpdate();
+            _refreshingCountries = false;
+        }
     }
 
     private void Render()
@@ -154,17 +209,25 @@ public sealed class SpeedResultPanel : UserControl
         {
             _listHost.Controls.Clear();
 
-            var show = _chkOnlyPassed != null && _chkOnlyPassed.Checked
-                ? _nodes.Where(n => n.Passed)
-                : _nodes.AsEnumerable();
+            var show = _nodes.AsEnumerable();
+            var country = _cmbCountry?.SelectedItem as string;
+            if (!string.IsNullOrEmpty(country) && country != "全部地区")
+                show = country == "未知地区"
+                    ? show.Where(n => string.IsNullOrWhiteSpace(n.Country))
+                    : show.Where(n => string.Equals(n.Country?.Trim(), country, StringComparison.OrdinalIgnoreCase));
+            if (_chkOnlyPassed != null && _chkOnlyPassed.Checked)
+                show = show.Where(n => n.Passed);
 
             var ordered = show
                 .OrderByDescending(n => n.Passed)
                 .ThenByDescending(n => n.Speed)
                 .ToList();
 
+            var passed = _nodes.Count(n => n.Passed);
+            var scope = country == "未知地区" ? "未知" : country == "全部地区" ? "" : country;
             _lblSummary.Text = _nodes.Count == 0 ? "" :
-                $"{_nodes.Where(n => n.Passed).Count()}/{_nodes.Count} 通过";
+                $"{passed}/{_nodes.Count} 通过" + (ordered.Count == _nodes.Count ? "" :
+                    $" · {(string.IsNullOrEmpty(scope) ? "" : scope + " ")}{ordered.Count}");
 
             if (ordered.Count == 0)
             {
@@ -269,8 +332,8 @@ public sealed class SpeedResultPanel : UserControl
     {
         if (_top == null || _top.IsDisposed) return;
         var want = shown == 0
-            ? HeadH
-            : Math.Min(MaxTopH, HeadH + 4 + shown * (CardH + 1));
+            ? HeaderH
+            : Math.Min(MaxTopH, HeaderH + 4 + shown * (CardH + 1));
         if (_top.Height != want) _top.Height = want;
     }
 
