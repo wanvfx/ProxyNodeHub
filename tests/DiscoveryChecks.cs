@@ -167,6 +167,7 @@ public static class DiscoveryChecks
             Check(ReferenceEquals(beforeLimit, legacyFeed.State), "The 200-favorite limit still rejects oversized batches atomically.");
 
             await CheckAnalysisAsync(Path.Combine(root, "analysis"));
+            await CheckSourceHealthAsync(Path.Combine(root, "source-health"));
             await CheckRateLimitAsync(Path.Combine(root, "rate-limit"));
             await CheckMirrorsAsync();
         }
@@ -212,12 +213,65 @@ public static class DiscoveryChecks
             _ => { }, (_, _) => { }, CancellationToken.None, requireComplete: true);
         Check(incomplete.Repositories.Length == 0 && incomplete.Failed == 1 && !repos[0].CommitsAnalyzed,
             "An upstream failure cannot produce a replacement for an existing repository.");
+        Check(incomplete.Health.TryGetValue(repos[0].FullName, out var unknown) && unknown.Status == "unknown",
+            "Incomplete analysis is recorded as unknown rather than invalid.");
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var cancelled = false;
         try { await DiscoveryWorker.AnalyzeRepositoriesAsync(github, repos, new(), features, _ => { }, (_, _) => { }, cancellation.Token); }
         catch (OperationCanceledException) { cancelled = true; }
         Check(cancelled, "Queued repository analysis propagates cancellation.");
+    }
+
+    private static async Task CheckSourceHealthAsync(string directory)
+    {
+        var store = new StateStore(directory, new(AutoRefresh: false));
+        var at = DateTimeOffset.UtcNow;
+        var a = Repo("fixture/health-a");
+        var b = Repo("fixture/health-b");
+        var c = Repo("fixture/health-c");
+        var initial = new DiscoverySnapshot(at, [a, b, c], DiscoveryApi.SubscriptionUrls([a, b, c]));
+        store.FinishRun(initial, new(at, at, true, 3, null, []), merge: true);
+
+        var observation = new DiscoverySnapshot(at.AddMinutes(1), [a], DiscoveryApi.SubscriptionUrls([a]))
+        {
+            Health = new Dictionary<string, RepoHealth>
+            {
+                [a.FullName] = new("valid", at.AddMinutes(1), null, "", 0),
+                [b.FullName] = new("unknown", null, at.AddMinutes(1), "网络超时", 0),
+                [c.FullName] = new("invalid", null, at.AddMinutes(1), "未发现有效订阅", 0)
+            }
+        };
+        store.FinishRun(observation, new(at.AddMinutes(1), at.AddMinutes(1), true, 1, null, []), merge: true);
+        Check(store.State.Current!.Repositories.Any(r => r.FullName == a.FullName) &&
+            store.State.Current.Repositories.Any(r => r.FullName == b.FullName) &&
+            store.State.Current.Repositories.All(r => r.FullName != c.FullName),
+            "Unknown sources are retained while confirmed invalid sources are removed.");
+        Check(store.State.Current.Health[b.FullName].ConsecutiveFailures == 1 &&
+            store.State.Current.Subscriptions.Any(u => u.EndsWith("#fixture/health-b")),
+            "Unknown health and attributed subscriptions survive reconciliation.");
+
+        store.FinishRun(observation with { GeneratedAt = at.AddMinutes(2) },
+            new(at.AddMinutes(2), at.AddMinutes(2), true, 1, null, []), merge: true);
+        Check(store.State.Current!.Health[b.FullName].ConsecutiveFailures == 2,
+            "Consecutive unknown failures accumulate.");
+
+        var recovered = new DiscoverySnapshot(at.AddMinutes(3), [b], DiscoveryApi.SubscriptionUrls([b]))
+        {
+            Health = new Dictionary<string, RepoHealth>
+            {
+                [b.FullName] = new("valid", at.AddMinutes(3), null, "", 0)
+            }
+        };
+        store.FinishRun(recovered, new(at.AddMinutes(3), at.AddMinutes(3), true, 1, null, []), merge: true);
+        Check(store.State.Current!.Health[b.FullName].ConsecutiveFailures == 0 &&
+            store.State.Current.Health[b.FullName].LastSuccessAt == at.AddMinutes(3),
+            "A valid observation resets failure state and records success time.");
+        var reloaded = new StateStore(directory, new(AutoRefresh: false));
+        Check(reloaded.State.Current!.Health[b.FullName].Status == "valid" &&
+            reloaded.State.Current.Repositories.Any(r => r.FullName == b.FullName),
+            "Source health and reconciled repositories survive restart.");
+        await Task.CompletedTask;
     }
 
     private static async Task CheckMirrorsAsync()

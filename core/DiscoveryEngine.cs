@@ -76,7 +76,8 @@ public static class DiscoveryEngine
                     await Task.Delay(800 * attempt, ct);
                 }
                 Log($"│  探测订阅链接...");
-                repo.Links = await SubscriptionFinder.FindLinksAsync(github, repo.FullName, ct, msg => Log(msg), repo.Branch, library);
+        repo.Links = await SubscriptionFinder.FindLinksAsync(github, repo.FullName, ct, msg => Log(msg), repo.Branch, library,
+            count => repo.InlineNodeCount = count);
                 repo.TotalNodes = GitHubAnalyzer.BestNodeCount(repo);
                 subscriptionsSucceeded = true;
 

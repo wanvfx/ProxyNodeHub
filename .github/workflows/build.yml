@@ -51,6 +51,9 @@ jobs:
       - name: Test
         run: dotnet run --project tests/ProxyNodeHub.Tests -c Release
 
+      - name: Desktop regression
+        run: dotnet run --project tests/ProxyNodeHub.Desktop.Tests -c Release
+
       - name: Publish Windows client
         run: dotnet publish src/ProxyNodeHub.csproj -c Release -r win-x64 --self-contained true -o dist/windows
 

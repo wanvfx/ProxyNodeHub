@@ -9,5 +9,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ProxyNodeHub.Tests/ProxyNodeHub.Tests.csproj" />
+    <Project Path="tests/ProxyNodeHub.Desktop.Tests/ProxyNodeHub.Desktop.Tests.csproj" />
   </Folder>
 </Solution>

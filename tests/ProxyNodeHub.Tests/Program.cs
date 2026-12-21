@@ -60,18 +60,36 @@ foreach (var control in new[] { '\0', '\u0001', '\u007f', '\u009f' })
         "Raw control characters rejected by subs-check must not pass discovery");
 Check(NodeParser.CountNodes("proxies: [{name: \"节点 🧪\", type: ss, server: example.com, port: 443}]\r\n") == 1,
     "Valid Unicode names and line endings remain supported");
-Check(NodeParser.CountNodes("invalid") == 0, "Invalid subscription");
+    Check(NodeParser.CountNodes("invalid") == 0, "Invalid subscription");
+    var inlineReadme = """
+        ![badge](https://raw.githubusercontent.com/fixture/inline/main/images/a.png)
+        vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#one
+        trojan://fixture@example.org:443#two
+        ```text
+        anytls://password@example.net:443#three
+        ```
+        ```text
+        dmxlc3M6Ly8yMjIyMjIyMi0yMjIyLTIyMjItMjIyMi0yMjIyMjIyMjIyMjJAZXhhbXBsZS5lZHU6NDQzI2ZvdXI=
+        ```
+        """;
+    Check(SubscriptionFinder.CountInlineNodes(inlineReadme) == 4,
+        "README inline URI and Base64 nodes are counted without fetching arbitrary links");
 var merged = NodeParser.MergeNodes([node, node]);
 Check(merged.total == 2 && merged.unique == 1, "Existing merge semantics");
 var reordered = "vless://fixture@EXAMPLE.com:443?security=tls&sni=cdn.example.com#other";
 var canonical = "vless://fixture@example.com:443?sni=cdn.example.com&security=tls#canonical";
-Check(NodeFingerprint.Create(reordered) == NodeFingerprint.Create(canonical),
+Check(NodeFingerprint.Create(reordered) == NodeFingerprint.Create(canonical) &&
+    NodeFingerprint.Create(canonical)!.StartsWith($"v{NodeFingerprint.Version}:", StringComparison.Ordinal),
     "Fingerprint normalizes host, fragment and query order");
 Check(NodeFingerprint.Create("vless://other@example.com:443?sni=cdn.example.com&security=tls") != NodeFingerprint.Create(canonical),
     "Fingerprint preserves credential identity");
-var sourced = NodeParser.MergeWithSources([("fixture/a", canonical), ("fixture/b", reordered)]);
-Check(sourced.unique == 1 && sourced.sources.Values.Single().SequenceEqual(["fixture/a", "fixture/b"]),
-    "Merged nodes retain all source repositories");
+var firstSeen = DateTimeOffset.UtcNow.AddMinutes(-2);
+var lastSeen = firstSeen.AddMinutes(1);
+var sourced = NodeParser.MergeWithSources([("fixture/a", canonical, firstSeen), ("fixture/b", reordered, lastSeen)]);
+var metadata = sourced.sources.Values.Single();
+Check(sourced.unique == 1 && metadata.Sources.SequenceEqual(["fixture/a", "fixture/b"]) &&
+    metadata.FirstSeenAt == firstSeen && metadata.LastSeenAt == lastSeen,
+    "Merged nodes retain all sources and first/last seen timestamps");
 var repo = new RepoInfo { FullName = "fixture/repo", Stars = 42,
     Links = [new() { NodeCount = 10, IsAnalyzed = true }] };
 Check(GitHubAnalyzer.BestNodeCount(repo) == 10, "Best validated count");

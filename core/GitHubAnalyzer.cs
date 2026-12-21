@@ -43,7 +43,7 @@ public static class GitHubAnalyzer
     public static int BestNodeCount(RepoInfo r)
     {
         var counts = r.Links.Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0).Select(l => l.NodeCount);
-        return counts.DefaultIfEmpty(0).Max();
+        return Math.Max(counts.DefaultIfEmpty(0).Max(), r.InlineNodeCount);
     }
 
     public static string DetectProcessingType(List<GitHubCommit> commits)

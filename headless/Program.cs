@@ -11,6 +11,13 @@ if (args.Contains("--help"))
 var stateDir = Path.GetFullPath(Arg("--state-dir", "state"));
 var outputDir = Path.GetFullPath(Arg("--output-dir", "output"));
 var timeoutSeconds = Math.Clamp(ArgInt("--timeout", 900), 30, 7200);
+var format = Arg("--format", "links").ToLowerInvariant();
+var recheck = Arg("--recheck", "");
+if (format is not ("links" or "json"))
+{
+    Console.Error.WriteLine("--format 仅支持 links 或 json。");
+    return 2;
+}
 var settings = new DiscoverySettings(
     RefreshHours: 6,
     RepoCount: Math.Clamp(ArgInt("--repo-count", 10), 1, 100),
@@ -22,6 +29,18 @@ var settings = new DiscoverySettings(
 
 Directory.CreateDirectory(stateDir);
 Directory.CreateDirectory(outputDir);
+FileStream stateLock;
+try
+{
+    stateLock = new FileStream(Path.Combine(stateDir, "writer.lock"), FileMode.OpenOrCreate,
+        FileAccess.ReadWrite, FileShare.None);
+}
+catch (IOException)
+{
+    Console.Error.WriteLine("状态目录已被其他进程占用，请先停止 Web 服务或其他 Headless 实例。");
+    return 2;
+}
+using var lockedState = stateLock;
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
 var ct = deadline.Token;
 var started = DateTimeOffset.UtcNow;
@@ -36,11 +55,31 @@ try
     await github.ConfigurePublicMirrorAsync(settings.DownloadMirror, ct);
     void Log(string message) => Console.WriteLine($"[{DateTimeOffset.UtcNow:HH:mm:ss}] {message}");
     void Progress(int done, int total) => Log($"分析进度 {done}/{total}");
-    var exclusions = args.Contains("--explore") ? StateStore.ExplorationExclusions(store.State, started) : null;
-    snapshot = await DiscoveryWorker.DiscoverAsync(github, settings, features, Log, Progress, ct, exclusions);
-    var finished = DateTimeOffset.UtcNow;
-    store.FinishRun(snapshot, new RunHistory(started, finished, true, snapshot.Subscriptions.Length, null, []), merge: true);
+    if (recheck.Length > 0)
+    {
+        var names = recheck.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var selected = StateStore.SelectRepositories(store.State, names);
+        Log($"重检 {selected.Length} 个仓库");
+        var result = await DiscoveryWorker.AnalyzeRepositoriesAsync(github, selected, settings, features,
+            Log, Progress, ct, requireComplete: true);
+        var repos = result.Repositories;
+        var urls = repos.SelectMany(r => r.Links
+                .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (urls.Length == 0) throw new InvalidDataException("重检没有验证通过的订阅，保留已有状态。");
+        snapshot = new DiscoverySnapshot(DateTimeOffset.UtcNow, repos, urls) { Health = result.Health };
+        store.FinishRecheck(repos, new RunHistory(started, DateTimeOffset.UtcNow, true, urls.Length, null, []), result.Health);
+    }
+    else
+    {
+        var exclusions = args.Contains("--explore") ? StateStore.ExplorationExclusions(store.State, started) : null;
+        snapshot = await DiscoveryWorker.DiscoverAsync(github, settings, features, Log, Progress, ct, exclusions);
+        store.FinishRun(snapshot, new RunHistory(started, DateTimeOffset.UtcNow, true, snapshot.Subscriptions.Length, null, []), merge: true);
+    }
     AtomicFile.Write(Path.Combine(outputDir, "subscriptions.txt"), string.Join('\n', snapshot.Subscriptions) + "\n");
+    if (format == "json")
+        AtomicFile.Write(Path.Combine(outputDir, "result.json"), JsonSerializer.Serialize(snapshot,
+            new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
 }
 catch (OperationCanceledException)
 {
@@ -59,6 +98,8 @@ var status = new
     finishedAt = completed,
     repositories = snapshot?.Repositories.Length ?? 0,
     subscriptions = snapshot?.Subscriptions.Length ?? 0,
+    format,
+    rechecked = recheck.Length > 0,
     error
 };
 AtomicFile.Write(Path.Combine(outputDir, "run.json"), JsonSerializer.Serialize(status, new JsonSerializerOptions { WriteIndented = true }));
@@ -93,10 +134,13 @@ static void PrintUsage()
           --mirror NAME           Fixed mirror name (default: direct)
           --explore               Apply search-memory/favorite exclusions
           --extended              Use the quota-aware extended query preset
+          --recheck NAMES         Comma-separated owner/repo names to recheck
+          --format links|json     Output format (default: links)
           --help                  Show this help
 
         Outputs:
           subscriptions.txt       Public source URL list
+          result.json             Full snapshot when --format json
           run.json                 Run status and counts
         """);
 }

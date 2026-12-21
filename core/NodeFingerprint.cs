@@ -7,12 +7,15 @@ namespace ProxyNodeHub;
 /// <summary>Canonical node identity used only for deduplication; it never replaces the original node URI.</summary>
 public static class NodeFingerprint
 {
+    public const int Version = 2;
+    public static string CachePrefix => $"v{Version}:";
+
     public static string? Create(string? line)
     {
         if (string.IsNullOrWhiteSpace(line)) return null;
         var value = line.Trim();
         if (value.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
-            return VmessFingerprint(value[7..]);
+            return VmessFingerprint(value[7..]) is { } hash ? CachePrefix + hash : null;
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host)) return null;
         var scheme = uri.Scheme.ToLowerInvariant();
         var port = uri.IsDefaultPort ? DefaultPort(scheme) : uri.Port;
@@ -20,7 +23,7 @@ public static class NodeFingerprint
             .Select(Uri.UnescapeDataString).OrderBy(x => x, StringComparer.Ordinal));
         var userInfo = Uri.UnescapeDataString(uri.UserInfo);
         var canonical = $"{scheme}\n{NormalizeHost(uri.Host)}\n{port}\n{userInfo}\n{query}";
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+        return CachePrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
 
     private static string? VmessFingerprint(string encoded)

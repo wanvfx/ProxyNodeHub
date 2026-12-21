@@ -1,0 +1,166 @@
+using System.Reflection;
+using System.Windows.Forms;
+using ProxyNodeHub;
+
+internal static class Program
+{
+    [STAThread]
+    private static async Task Main()
+    {
+        var root = Directory.CreateTempSubdirectory("proxynodehub-desktop-tests-").FullName;
+        SpeedTestConfig.RootDirOverride = Path.Combine(root, "subcheck");
+        SpeedTestConfig.KernelPathOverride = Path.Combine(SpeedTestConfig.RootDirOverride, "subs-check.exe");
+        try
+        {
+            CheckConfigRoundTrip();
+            await CheckRunnerSessionAndHistory();
+            await CheckKernelInstallGate();
+            CheckDiskFailure();
+            CheckCountryFilter();
+            CheckSpeedPanelState();
+            Console.WriteLine("Desktop regression checks passed.");
+        }
+        finally
+        {
+            SpeedTestConfig.RootDirOverride = null;
+            SpeedTestConfig.KernelPathOverride = null;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void CheckConfigRoundTrip()
+    {
+        const string yaml = """
+            # user comment stays
+            concurrent: 20
+            listen-port: 0.0.0.0:8199
+            unknown-future-key: keep-me
+            sub-urls:
+              - https://example.test/old
+            """;
+        var updated = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyListenPort, "127.0.0.1:19090");
+        updated = SpeedTestConfig.SetStringList(updated, SpeedTestConfig.KeySubUrls,
+            ["https://example.test/a", "https://example.test/b"]);
+        Check(SpeedTestConfig.GetScalar(updated, SpeedTestConfig.KeyListenPort) == "127.0.0.1:19090",
+            "Managed scalar replacement");
+        Check(updated.Contains("# user comment stays") && updated.Contains("unknown-future-key: keep-me"),
+            "Unknown keys and comments survive session generation");
+        Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
+            "Managed string list replacement");
+    }
+
+    private static async Task CheckRunnerSessionAndHistory()
+    {
+        SpeedTestConfig.EnsureDirs();
+        SpeedTestConfig.WriteConfig("concurrent: 20\nunknown-future-key: keep-me\n");
+        using var runner = new SpeedTestRunner();
+        await runner.PrepareAsync(["https://example.test/sub"], false, 0);
+        var session = File.ReadAllText(SpeedTestConfig.SessionPath);
+        Check(session.Contains($"127.0.0.1:{runner.Port}") && session.Contains(runner.ApiKey),
+            "Session binds loopback and uses the generated API key");
+        Check(session.Contains("https://example.test/sub") && session.Contains("unknown-future-key: keep-me"),
+            "Session preserves user configuration and sources");
+
+        runner.SaveRound(new SpeedTestSnapshot
+        {
+            CheckedAt = DateTime.Now,
+            SpeedTest = true,
+            Nodes =
+            [
+                new() { BaseName = "passed", Type = "vless", Server = "pass.example", Port = "443", Speed = 1000 },
+                new() { BaseName = "failed", Type = "vless", Server = "fail.example", Port = "443", Speed = 0 }
+            ]
+        });
+        Check(runner.ListSnapshots().Count == 1, "Round snapshot is persisted");
+        var history = runner.BuildHistoryMerged(3);
+        Check(history.Contains("pass.example") && !history.Contains("fail.example"),
+            "History reinjection only includes passed nodes");
+    }
+
+    private static async Task CheckKernelInstallGate()
+    {
+        SpeedTestConfig.EnsureDirs();
+        File.WriteAllText(SpeedTestConfig.KernelPathOverride!, "old-kernel");
+        var gate = (SemaphoreSlim)typeof(SubCheckKernel)
+            .GetField("InstallGate", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var failed = false;
+        try
+        {
+            await SubCheckKernel.InstallAsync(new SubCheckKernel.ReleaseInfo
+            {
+                Version = "synthetic",
+                DownloadUrl = "http://127.0.0.1:1/sub.zip",
+                ChecksumsUrl = ""
+            }, _ => { }, CancellationToken.None);
+        }
+        catch { failed = true; }
+        Check(failed && File.Exists(SpeedTestConfig.KernelPathOverride) && gate.CurrentCount == 1,
+            "Failed kernel installation preserves the old binary and releases the install gate");
+    }
+
+    private static void CheckDiskFailure()
+    {
+        var blocked = Path.Combine(Path.GetTempPath(), "pnh-blocked-" + Guid.NewGuid().ToString("n"));
+        File.WriteAllText(blocked, "not-a-directory");
+        var previous = SpeedTestConfig.RootDirOverride;
+        try
+        {
+            SpeedTestConfig.RootDirOverride = blocked;
+            var failed = false;
+            try { SpeedTestConfig.WriteConfig("concurrent: 1\n"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed = true; }
+            Check(failed, "Configuration disk failures remain observable");
+        }
+        finally
+        {
+            SpeedTestConfig.RootDirOverride = previous;
+            File.Delete(blocked);
+        }
+    }
+
+    private static void CheckCountryFilter()
+    {
+        var panel = new SpeedResultPanel();
+        panel.SetNodes(
+        [
+            new() { BaseName = "US fast", Country = "US", Server = "us.example", Port = "443", Speed = 1000 },
+            new() { BaseName = "US slow", Country = "us", Server = "us2.example", Port = "443", Speed = 0 },
+            new() { BaseName = "JP fast", Country = "JP", Server = "jp.example", Port = "443", Speed = 500 },
+            new() { BaseName = "Unknown", Country = null, Server = "unknown.example", Port = "443", Speed = 0 }
+        ]);
+        var combo = Field<ComboBox>(panel, "_cmbCountry");
+        var list = Field<Panel>(panel, "_listHost");
+        var onlyPassed = Field<CheckBox>(panel, "_chkOnlyPassed");
+        Check(combo.Items.Contains("全部地区") && combo.Items.Contains("未知地区") &&
+            combo.Items.Contains("US") && combo.Items.Contains("JP"), "Country options");
+        Check(list.Controls.Count == 4, "All nodes");
+        combo.SelectedItem = "US";
+        Check(list.Controls.Count == 2, "US filter");
+        onlyPassed.Checked = true;
+        Check(list.Controls.Count == 1, "US plus passed");
+        combo.SelectedItem = "未知地区";
+        Check(list.Controls.Count == 1, "Unknown plus passed");
+        onlyPassed.Checked = false;
+        Check(list.Controls.Count == 1, "Unknown filter");
+        panel.SetNodes([]);
+        Check(list.Controls[0] is Label { Text: "尚未测速" }, "Zero-node empty state");
+    }
+
+    private static void CheckSpeedPanelState()
+    {
+        var panel = new SpeedTestPanel();
+        var starting = typeof(SpeedTestPanel).GetField("_starting", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        starting.SetValue(panel, true);
+        Check(panel.Running, "Starting state is exposed as running");
+        starting.SetValue(panel, false);
+        Check(!panel.Running, "Idle state is exposed as stopped");
+    }
+
+    private static T Field<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(target)!;
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+}

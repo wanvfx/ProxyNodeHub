@@ -22,6 +22,8 @@ public sealed record DiscoverySettings(int RefreshHours = 6, int RepoCount = 10,
 public sealed record DiscoverySnapshot(DateTimeOffset GeneratedAt, RepoInfo[] Repositories,
     string[] Subscriptions, int FailedSearches = 0, int FailedRepositories = 0, int FailedDownloads = 0)
 {
+    public Dictionary<string, RepoHealth> Health { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
     public void Validate()
     {
         if (GeneratedAt == default || Repositories is null || Subscriptions is not { Length: > 0 } ||
@@ -30,6 +32,9 @@ public sealed record DiscoverySnapshot(DateTimeOffset GeneratedAt, RepoInfo[] Re
             throw new InvalidDataException("有效订阅快照为空或格式错误，拒绝覆盖。");
     }
 }
+
+public sealed record RepoHealth(string Status, DateTimeOffset? LastSuccessAt,
+    DateTimeOffset? LastFailureAt, string FailureReason, int ConsecutiveFailures);
 
 public sealed record LogEntry(DateTimeOffset At, string Message);
 public sealed record RunHistory(DateTimeOffset StartedAt, DateTimeOffset FinishedAt, bool Success,
@@ -142,7 +147,7 @@ public sealed class StateStore
         }
     }
 
-    public void FinishRecheck(RepoInfo[] updated, RunHistory run)
+    public void FinishRecheck(RepoInfo[] updated, RunHistory run, Dictionary<string, RepoHealth>? health = null)
     {
         if (run.Success != (updated.Length > 0)) throw new InvalidDataException("重检状态与结果不一致。");
         lock (gate)
@@ -154,7 +159,7 @@ public sealed class StateStore
                     .Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0)
                     .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
                     .Distinct(StringComparer.Ordinal).ToArray();
-                var snapshot = new DiscoverySnapshot(run.FinishedAt, updated, urls);
+                var snapshot = new DiscoverySnapshot(run.FinishedAt, updated, urls) { Health = health ?? new() };
                 snapshot.Validate();
                 next = MergeSnapshot(state, snapshot);
             }
@@ -166,16 +171,41 @@ public sealed class StateStore
     {
         var replacements = snapshot.Repositories.ToDictionary(r => r.FullName, StringComparer.OrdinalIgnoreCase);
         var previous = source.Current?.Repositories ?? [];
-        var untouched = previous.Where(r => !replacements.ContainsKey(r.FullName)).ToArray();
-        var replacedUrls = previous.Where(r => replacements.ContainsKey(r.FullName)).SelectMany(r => r.Links).Select(l => l.Url).ToHashSet(StringComparer.Ordinal);
-        var untouchedUrls = untouched.SelectMany(r => r.Links).Select(l => l.Url).ToHashSet(StringComparer.Ordinal);
+        var observations = snapshot.Health ?? new Dictionary<string, RepoHealth>(StringComparer.OrdinalIgnoreCase);
+        var invalid = observations.Where(p => string.Equals(p.Value.Status, "invalid", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var untouched = previous.Where(r => !replacements.ContainsKey(r.FullName) && !invalid.Contains(r.FullName)).ToArray();
+        var replacedUrls = previous.Where(r => replacements.ContainsKey(r.FullName) || invalid.Contains(r.FullName))
+            .SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName))).ToHashSet(StringComparer.Ordinal);
+        var untouchedUrls = untouched.SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName))).ToHashSet(StringComparer.Ordinal);
         var repos = untouched.Concat(snapshot.Repositories).OrderByDescending(r => r.Score).ToArray();
+        var health = new Dictionary<string, RepoHealth>(source.Current?.Health ?? new(), StringComparer.OrdinalIgnoreCase);
+        foreach (var observation in observations)
+        {
+            var name = observation.Key;
+            var next = observation.Value;
+            health.TryGetValue(name, out var prior);
+            if (string.Equals(next.Status, "invalid", StringComparison.OrdinalIgnoreCase))
+            {
+                health.Remove(name);
+                continue;
+            }
+            var valid = string.Equals(next.Status, "valid", StringComparison.OrdinalIgnoreCase);
+            health[name] = next with
+            {
+                LastSuccessAt = valid ? next.LastSuccessAt ?? DateTimeOffset.UtcNow : prior?.LastSuccessAt,
+                LastFailureAt = valid ? prior?.LastFailureAt : next.LastFailureAt ?? DateTimeOffset.UtcNow,
+                FailureReason = valid ? "" : next.FailureReason,
+                ConsecutiveFailures = valid ? 0 : (prior?.ConsecutiveFailures ?? 0) + 1
+            };
+        }
         return source with
         {
             Current = snapshot with { Repositories = repos,
                 Subscriptions = (source.Current?.Subscriptions ?? []).Where(u => !replacedUrls.Contains(u) || untouchedUrls.Contains(u))
-                    .Concat(snapshot.Subscriptions).Distinct(StringComparer.Ordinal).ToArray() },
-            Favorites = source.Favorites.Select(r => replacements.GetValueOrDefault(r.FullName) ?? r).ToArray()
+                    .Concat(snapshot.Subscriptions).Distinct(StringComparer.Ordinal).ToArray(), Health = health },
+            Favorites = source.Favorites.Where(r => !invalid.Contains(r.FullName))
+                .Select(r => replacements.GetValueOrDefault(r.FullName) ?? r).ToArray()
         };
     }
 

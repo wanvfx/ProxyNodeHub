@@ -17,6 +17,7 @@ public static class Api
                 settings = state.Settings, tokenConfigured = connections.GetGitHubToken() is not null,
                 generatedAt = state.Current?.GeneratedAt, nextRunAt = worker.NextRunAt, attempt = worker.Attempt,
                 repositories = state.Current?.Repositories ?? [], favorites = state.Favorites,
+                sourceHealth = state.Current?.Health ?? new Dictionary<string, RepoHealth>(),
                 history = state.History.Select(h => new { h.StartedAt, h.FinishedAt, h.Success, h.Subscriptions, h.Error }),
                 logs = worker.Logs, feedPath = "/subscriptions.txt",
                 failures = new { searches = state.Current?.FailedSearches ?? 0,

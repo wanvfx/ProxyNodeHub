@@ -64,6 +64,7 @@ public class RepoInfo
     public string ProcessingType = "待分析";
     public int Score;
     public int TotalNodes;
+    public int InlineNodeCount;
     public bool CommitsAnalyzed;
     public string Branch = "main";
     public List<SubscriptionLink> Links = new();
@@ -81,6 +82,8 @@ public class SubscriptionLink
     public bool IsValid = true;
     public bool IsAnalyzed;  // 是否已完成分析
 }
+
+public sealed record NodeSourceMetadata(List<string> Sources, DateTimeOffset FirstSeenAt, DateTimeOffset LastSeenAt);
 
 public class CacheData
 {

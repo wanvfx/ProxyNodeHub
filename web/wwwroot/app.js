@@ -640,7 +640,14 @@ function startWorkspace() {
             $("repo-detail").scrollIntoView({ block: "start", behavior: "instant" });
           }
         });
-        name.append(button, make("p", "repo-description", repo.description || "暂无仓库描述"));
+        const health = state.sourceHealth?.[repo.fullName];
+        if (health) {
+          const label = health.status === "valid" ? "有效" : health.status === "invalid" ? "失效" : "未知";
+          const badge = make("span", `source-health source-health-${health.status}`, label);
+          badge.title = [health.failureReason, health.lastFailureAt ? `最近失败：${formatDate(health.lastFailureAt)}` : ""].filter(Boolean).join(" · ");
+          name.append(button, badge);
+        } else name.append(button);
+        name.append(make("p", "repo-description", repo.description || "暂无仓库描述"));
         const score = make("td", "score-cell");
         score.dataset.label = "评分";
         score.append(make("span", `score-number${repo.score >= 70 ? " score-high" : ""}`, repo.score));

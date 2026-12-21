@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Collections.Concurrent;
 using ProxyNodeHub;
 using System.Net;
 
@@ -124,6 +125,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             var started = Attempt.StartedAt!.Value;
             DiscoverySnapshot? snapshot = null;
             RepoInfo[]? rechecked = null;
+            Dictionary<string, RepoHealth>? recheckedHealth = null;
             var searched = new System.Collections.Concurrent.ConcurrentBag<string>();
             string? error = null;
             try
@@ -138,6 +140,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                     var analyzed = await AnalyzeRepositoriesAsync(github, selected, settings, features, Log, Progress, active.Token,
                         requireComplete: true);
                     rechecked = analyzed.Repositories;
+                    recheckedHealth = analyzed.Health;
                     if (rechecked.Length == 0) throw new InvalidDataException("选中仓库均未完成验证，保留已有来源。");
                     Log($"重新检查完成：更新 {rechecked.Length}/{selected.Length} 个仓库；未完成的来源保持不变。");
                 }
@@ -170,7 +173,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 {
                     if (work.Repositories is not null)
                         store.FinishRecheck(rechecked ?? [], new(started, finished, rechecked is { Length: > 0 },
-                            rechecked?.SelectMany(r => r.Links).Select(l => l.Url).Distinct().Count() ?? 0, error, Logs));
+                            rechecked?.SelectMany(r => r.Links).Select(l => l.Url).Distinct().Count() ?? 0, error, Logs), recheckedHealth);
                     else store.FinishRun(snapshot, new(started, finished, snapshot is not null,
                         snapshot?.Subscriptions.Length ?? 0, error, Logs), searched.ToArray(), merge: true);
                 }
@@ -263,10 +266,11 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         var urls = repos.SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
             .Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length == 0) throw new InvalidDataException("本轮没有验证通过的订阅，保留上次有效结果。");
-        return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, result.Failed, github.FailedDownloads);
+        return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, result.Failed, github.FailedDownloads)
+        { Health = result.Health };
     }
 
-    internal static async Task<(RepoInfo[] Repositories, int Failed)> AnalyzeRepositoriesAsync(GitHubService github,
+    public static async Task<(RepoInfo[] Repositories, int Failed, Dictionary<string, RepoHealth> Health)> AnalyzeRepositoriesAsync(GitHubService github,
         RepoInfo[] candidates, DiscoverySettings settings, FeatureLibrary features, Action<string> log,
         Action<int, int> progress, CancellationToken ct, bool requireComplete = false, Action<string>? analyzed = null)
     {
@@ -274,6 +278,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         using var limit = new SemaphoreSlim(settings.AnalysisConcurrency, settings.AnalysisConcurrency);
         var completed = 0;
         var failed = 0;
+        var health = new ConcurrentDictionary<string, RepoHealth>(StringComparer.OrdinalIgnoreCase);
         progress(0, candidates.Length);
         var results = await Task.WhenAll(candidates.Select(async original =>
         {
@@ -287,6 +292,12 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 if (!complete) Interlocked.Increment(ref failed);
                 repo.Links = repo.Links.Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 && GitHubService.IsAllowedSubscription(l.Url)).ToList();
                 repo.TotalNodes = GitHubAnalyzer.BestNodeCount(repo);
+                var status = repo.Links.Count > 0 ? (complete ? "valid" : "unknown") : (complete ? "invalid" : "unknown");
+                var reason = status == "valid" ? "" : complete ? "未发现有效订阅" :
+                    (!outcome.CommitsSucceeded ? "提交历史获取失败" : "订阅探测未完成");
+                health[repo.FullName] = new RepoHealth(status,
+                    status == "valid" ? DateTimeOffset.UtcNow : null,
+                    status == "valid" ? null : DateTimeOffset.UtcNow, reason, 0);
                 analyzed?.Invoke(repo.FullName);
                 return repo.Links.Count > 0 && (!requireComplete || complete) ? repo : null;
             }
@@ -296,7 +307,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 limit.Release();
             }
         }));
-        return (results.OfType<RepoInfo>().OrderByDescending(r => r.Score).ToArray(), failed);
+        return (results.OfType<RepoInfo>().OrderByDescending(r => r.Score).ToArray(), failed,
+            health.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase));
     }
 
     public override void Dispose() { wake.Dispose(); base.Dispose(); }

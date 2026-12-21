@@ -28,7 +28,7 @@ dotnet publish $src -c Release -r win-x64 `
     -o (Join-Path $dist "self-contained")
 if ($LASTEXITCODE -ne 0) { throw "自包含版编译失败" }
 
-# 2) 框架依赖版（需要 .NET 8 桌面运行时）
+# 2) 框架依赖版（需要 .NET 10 桌面运行时）
 Write-Host "  [2/2] 框架依赖版…" -ForegroundColor Yellow
 dotnet publish $src -c Release -r win-x64 `
     --self-contained false `

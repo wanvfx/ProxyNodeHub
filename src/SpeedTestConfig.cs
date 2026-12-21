@@ -22,6 +22,9 @@ namespace ProxyNodeHub;
 /// </summary>
 public static class SpeedTestConfig
 {
+    internal static string? RootDirOverride;
+    internal static string? KernelPathOverride;
+
     // ── 每次测速必须由程序接管的键 ──
     // 其余全部来自用户的 config.yaml，我们不做任何假设。
     public const string KeySubUrls = "sub-urls";
@@ -33,6 +36,7 @@ public static class SpeedTestConfig
     {
         get
         {
+            if (!string.IsNullOrWhiteSpace(RootDirOverride)) return RootDirOverride;
             // 用固定路径而非 Application.UserAppDataPath：后者含版本号，
             // 升级版本会把内核/配置/历史“搬”到新目录导致丢失。
             try { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub", "subcheck"); }
@@ -55,6 +59,7 @@ public static class SpeedTestConfig
     {
         get
         {
+            if (!string.IsNullOrWhiteSpace(KernelPathOverride)) return KernelPathOverride;
             try
             {
                 var custom = AppSettings.Load().KernelPath;

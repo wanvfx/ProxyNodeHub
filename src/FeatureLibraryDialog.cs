@@ -10,18 +10,19 @@ public class FeatureLibraryDialog : Form
 {
     private TextBox _txtImport = null!;
     private Label _lblRuleCount = null!;
-    private Panel _rulesList = null!;
+    private TableLayoutPanel _rulesList = null!;
 
     public FeatureLibraryDialog()
     {
         Text = "特征库管理";
         Size = new Size(640, 600);
-        MinimumSize = new Size(540, 500);
+        MinimumSize = new Size(540, 600);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         BackColor = Theme.Paper;
         ForeColor = Theme.Ink;
         Font = Fonts.Ui9;
+        AutoScaleMode = AutoScaleMode.Dpi;
 
         BuildUi();
         LoadRules();
@@ -40,91 +41,118 @@ public class FeatureLibraryDialog : Form
 
     private void BuildUi()
     {
-        var main = new TableLayoutPanel
+        var scrollHost = new Panel
         {
             Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BackColor = Theme.Paper,
+            Margin = new Padding(0)
+        };
+        var main = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
             Padding = new Padding(24, 20, 24, 20),
             RowCount = 3,
             ColumnCount = 1,
-            BackColor = Theme.Paper
+            BackColor = Theme.Paper,
+            Margin = new Padding(0)
         };
         main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        main.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        main.RowStyles.Add(new RowStyle(SizeType.Absolute, 300f));
         main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        scrollHost.Controls.Add(main);
+        Controls.Add(scrollHost);
 
-        // ═══ 第一行: 默认特征库 ═══
-        var defaultCard = CreateCard(Theme.InkMid);
-        defaultCard.Controls.Add(MakeTitle("默认特征库", "内置 · 不可修改", Theme.InkMid));
-        var defaultInfo = new Label
+        var defaultCard = CreateCard(Theme.InkMid, autoSize: true);
+        var defaultLayout = CreateCardLayout(defaultCard, 2);
+        defaultLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        defaultLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        defaultLayout.Controls.Add(CreateTitleBar("默认特征库", "内置 · 不可修改", Theme.InkMid), 0, 0);
+        defaultLayout.Controls.Add(new Label
         {
             Text = "L1 特征库学习  L2 已知映射  L3 文件树探测\nL4 常见路径    L5 README 解析  L6 兜底候选",
             ForeColor = Theme.InkMid,
             Font = Fonts.Mono85,
             AutoSize = true,
-            Location = new Point(20, 32),
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 4, 0, 0),
             BackColor = Theme.PaperHi
-        };
-        defaultCard.Controls.Add(defaultInfo);
-        defaultCard.Height = 72;
+        }, 0, 1);
         main.Controls.Add(defaultCard, 0, 0);
 
-        // ═══ 第二行: 自定义特征库 (填充剩余空间) ═══
-        var customCard = CreateCard(Theme.Stamp);
-        var customHeader = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = Theme.PaperHi };
-        customHeader.Controls.Add(MakeTitle("自定义特征库", "", Theme.Stamp));
+        var customCard = CreateCard(Theme.Stamp, autoSize: false);
+        var customLayout = CreateCardLayout(customCard, 3);
+        customLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        customLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        customLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _lblRuleCount = new Label
         {
             Text = "0 条规则",
             ForeColor = Theme.Stamp,
             Font = Fonts.Mono85,
             AutoSize = true,
-            Location = new Point(160, 8),
+            Margin = new Padding(12, 8, 0, 0),
             BackColor = Theme.PaperHi
         };
-        customHeader.Controls.Add(_lblRuleCount);
-        customCard.Controls.Add(customHeader);
+        customLayout.Controls.Add(CreateTitleBar("自定义特征库", "", Theme.Stamp, _lblRuleCount), 0, 0);
 
-        // 规则列表 (可滚动)
-        _rulesList = new Panel
+        _rulesList = new TableLayoutPanel
         {
-            Dock = DockStyle.Top,
-            Height = 48,
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 1,
+            RowCount = 1,
             BackColor = Theme.PaperHi,
-            Padding = new Padding(0, 4, 0, 4)
+            Margin = new Padding(0, 4, 0, 4),
+            Padding = new Padding(0)
         };
-        customCard.Controls.Add(_rulesList);
+        customLayout.Controls.Add(_rulesList, 0, 1);
 
-        // 导入区
-        var importPanel = new Panel { Dock = DockStyle.Top, Height = 168, BackColor = Theme.PaperHi, Padding = new Padding(20, 8, 16, 8) };
+        var importPanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Theme.PaperHi,
+            Margin = new Padding(0, 4, 0, 0),
+            Padding = new Padding(0)
+        };
+        importPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        importPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        importPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         importPanel.Controls.Add(new Label
         {
             Text = "导入特征码 (粘贴 JSON):",
             ForeColor = Theme.Ink,
             Font = Fonts.Ui9Bold,
             AutoSize = true,
-            Location = new Point(20, 8),
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, 4),
             BackColor = Theme.PaperHi
-        });
+        }, 0, 0);
         _txtImport = new TextBox
         {
             Multiline = true,
-            Height = 96,
-            Width = 554,
+            Dock = DockStyle.Fill,
             ScrollBars = ScrollBars.Vertical,
             BackColor = Theme.PaperDeep,
             ForeColor = Theme.Ink,
             Font = Fonts.Mono85,
             BorderStyle = BorderStyle.FixedSingle,
-            Location = new Point(20, 28)
+            Margin = new Padding(0)
         };
-        importPanel.Controls.Add(_txtImport);
+        importPanel.Controls.Add(_txtImport, 0, 1);
 
-        // 按钮行
         var btnPanel = new FlowLayoutPanel
         {
-            Dock = DockStyle.Bottom, Height = 40, BackColor = Theme.PaperHi,
-            FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
-            Padding = new Padding(16, 4, 16, 0)
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Theme.PaperHi,
+            Margin = new Padding(0, 8, 0, 0),
+            Padding = new Padding(0)
         };
         var btnImport = new ModernButton { Text = "📥 导入", BaseColor = Theme.Stamp, ForeColor = Theme.Paper, Size = new Size(80, 32) };
         btnImport.Click += (s, e) => ImportFeatureCode();
@@ -133,27 +161,30 @@ public class FeatureLibraryDialog : Form
         var btnReset = new ModernButton { Text = "🔄 重置", Ghost = true, BackColor = Theme.PaperHi, Size = new Size(80, 32) };
         btnReset.Click += (s, e) => ResetCustom();
         btnPanel.Controls.AddRange(new Control[] { btnImport, btnExport, btnReset });
-        importPanel.Controls.Add(btnPanel);
-
-        customCard.Controls.Add(importPanel);
+        importPanel.Controls.Add(btnPanel, 0, 2);
+        customLayout.Controls.Add(importPanel, 0, 2);
         main.Controls.Add(customCard, 0, 1);
 
-        // ═══ 第三行: 特征库文档 ═══
-        var docCard = CreateCard(Theme.Stamp);
-        docCard.Controls.Add(MakeTitle("特征库文档", "复制给 AI", Theme.Stamp));
-        docCard.Controls.Add(new Label
+        var docCard = CreateCard(Theme.Stamp, autoSize: true);
+        var docLayout = CreateCardLayout(docCard, 3);
+        docLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        docLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        docLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        docLayout.Controls.Add(CreateTitleBar("特征库文档", "复制给 AI", Theme.Stamp), 0, 0);
+        docLayout.Controls.Add(new Label
         {
             Text = "复制给 AI 生成特征码，粘贴到导入框即可",
             ForeColor = Theme.InkMid,
             Font = Fonts.Ui9,
             AutoSize = true,
-            Location = new Point(20, 32),
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 4, 0, 0),
             BackColor = Theme.PaperHi
-        });
+        }, 0, 1);
         var btnCopyDoc = new ModernButton
         {
             Text = "📋 复制文档", BaseColor = Theme.Stamp, ForeColor = Theme.Paper,
-            Size = new Size(130, 32), Location = new Point(20, 56)
+            Size = new Size(130, 32), Margin = new Padding(0, 8, 0, 0)
         };
         btnCopyDoc.Click += (s, e) =>
         {
@@ -167,21 +198,20 @@ public class FeatureLibraryDialog : Form
             }
             catch { }
         };
-        docCard.Controls.Add(btnCopyDoc);
-        docCard.Height = 100;
+        docLayout.Controls.Add(btnCopyDoc, 0, 2);
         main.Controls.Add(docCard, 0, 2);
-
-        Controls.Add(main);
     }
 
-    private Panel CreateCard(Color accentColor)
+    private Panel CreateCard(Color accentColor, bool autoSize)
     {
         var card = new Panel
         {
             Dock = DockStyle.Fill,
             BackColor = Theme.PaperHi,
             Margin = new Padding(0, 0, 0, 12),
-            Padding = new Padding(0)
+            Padding = new Padding(0),
+            AutoSize = autoSize,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink
         };
         card.Paint += (s, e) =>
         {
@@ -193,35 +223,58 @@ public class FeatureLibraryDialog : Form
         return card;
     }
 
-    private Label MakeTitle(string title, string badge, Color badgeColor)
+    private static TableLayoutPanel CreateCardLayout(Panel card, int rows)
     {
-        var panel = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = Theme.PaperHi };
-        var lblTitle = new Label
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = rows,
+            BackColor = Theme.PaperHi,
+            Margin = new Padding(0),
+            Padding = new Padding(16, 8, 16, 12)
+        };
+        card.Controls.Add(layout);
+        return layout;
+    }
+
+    private static Panel CreateTitleBar(string title, string badge, Color badgeColor, Label? trailing = null)
+    {
+        var bar = new Panel { Dock = DockStyle.Fill, Height = 32, BackColor = Theme.PaperHi, Margin = new Padding(0) };
+        var flow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        flow.Controls.Add(new Label
         {
             Text = title,
             Font = Fonts.Ui11Bold,
             ForeColor = Theme.Ink,
             AutoSize = true,
-            Location = new Point(16, 6),
+            Margin = new Padding(0, 4, 0, 0),
             BackColor = Theme.PaperHi
-        };
-        panel.Controls.Add(lblTitle);
+        });
         if (!string.IsNullOrEmpty(badge))
         {
-            var lblBadge = new Label
+            flow.Controls.Add(new Label
             {
                 Text = badge,
                 Font = Fonts.Mono85,
                 ForeColor = badgeColor,
                 AutoSize = true,
-                Location = new Point(lblTitle.Right + 12, 8),
+                Margin = new Padding(12, 8, 0, 0),
                 BackColor = Theme.PaperHi
-            };
-            panel.Controls.Add(lblBadge);
+            });
         }
-        // We return a Label but added to panel - this is a workaround
-        // Actually let's just return the title label and handle badge separately
-        return lblTitle;
+        if (trailing != null) flow.Controls.Add(trailing);
+        bar.Controls.Add(flow);
+        return bar;
     }
 
     private void LoadRules()
@@ -230,31 +283,41 @@ public class FeatureLibraryDialog : Form
         _lblRuleCount.Text = $"{pack.Rules.Count} 条规则";
         _rulesList.SuspendLayout();
         _rulesList.Controls.Clear();
+        _rulesList.RowStyles.Clear();
+        _rulesList.RowCount = 1;
 
         if (pack.Rules.Count == 0)
         {
+            _rulesList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _rulesList.Controls.Add(new Label
             {
                 Text = "暂无自定义规则",
                 ForeColor = Theme.InkMid,
                 AutoSize = true,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(4, 4, 4, 4),
                 Font = Fonts.Ui9,
-                Location = new Point(4, 4),
                 BackColor = Theme.PaperHi
-            });
-            _rulesList.Height = 28;
+            }, 0, 0);
         }
         else
         {
-            int ry = 2;
+            var row = 0;
             foreach (var rule in pack.Rules.Take(3))
             {
-                var item = new Panel
+                _rulesList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                var item = new TableLayoutPanel
                 {
-                    Width = 540, Height = 28,
-                    Location = new Point(4, ry),
+                    Dock = DockStyle.Fill,
+                    Height = 28,
+                    ColumnCount = 2,
+                    RowCount = 1,
+                    Margin = new Padding(0, 2, 0, 2),
+                    Padding = new Padding(0),
                     BackColor = Theme.PaperDeep
                 };
+                item.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+                item.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28f));
                 item.Paint += (s, e) =>
                 {
                     using var pen = new Pen(Theme.Hairline, 1f);
@@ -265,35 +328,37 @@ public class FeatureLibraryDialog : Form
                     Text = $"● {rule.Description}",
                     ForeColor = Theme.Ink,
                     AutoSize = true,
-                    Location = new Point(6, 5),
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(6, 4, 0, 0),
                     Font = Fonts.Ui9,
                     BackColor = Theme.PaperDeep
                 };
                 var btnDel = new ModernButton
                 {
                     Text = "✕", Ghost = true, BackColor = Theme.PaperDeep,
-                    Size = new Size(24, 20), Dock = DockStyle.Right
+                    Size = new Size(24, 20), Dock = DockStyle.Fill, Margin = new Padding(0)
                 };
                 var ruleId = rule.Id;
                 btnDel.Click += (s, e) => DeleteRule(ruleId);
-                item.Controls.Add(lbl);
-                item.Controls.Add(btnDel);
-                _rulesList.Controls.Add(item);
-                ry += 32;
+                item.Controls.Add(lbl, 0, 0);
+                item.Controls.Add(btnDel, 1, 0);
+                _rulesList.Controls.Add(item, 0, row++);
             }
             if (pack.Rules.Count > 3)
             {
+                _rulesList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _rulesList.Controls.Add(new Label
                 {
                     Text = $"... 还有 {pack.Rules.Count - 3} 条",
                     ForeColor = Theme.InkMid,
                     AutoSize = true,
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(4, 2, 0, 0),
                     Font = Fonts.Mono85,
-            Location = new Point(4, ry),
                     BackColor = Theme.PaperHi
-                });
+                }, 0, row++);
             }
-            _rulesList.Height = ry + 8;
+            _rulesList.RowCount = row;
         }
 
         _rulesList.ResumeLayout(true);

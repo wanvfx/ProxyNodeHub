@@ -122,40 +122,41 @@ public static class NodeParser
     /// <summary>合并多个订阅内容: 解析 → 规范化指纹去重 → 输出。</summary>
     public static (string plain, string base64, int total, int unique) MergeNodes(List<string> contents)
     {
-        var result = MergeWithSources(contents.Select(content => ("", content)).ToList());
+        var result = MergeWithSources(contents.Select(content => ("", content, (DateTimeOffset?)null)).ToList());
         return (result.plain, result.base64, result.total, result.unique);
     }
 
-    public static (string plain, string base64, int total, int unique, Dictionary<string, List<string>> sources)
-        MergeWithSources(List<(string source, string content)> entries)
+    public static (string plain, string base64, int total, int unique, Dictionary<string, NodeSourceMetadata> sources)
+        MergeWithSources(List<(string source, string content, DateTimeOffset? seenAt)> entries)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nodes = new List<string>();
-        var sources = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var sources = new Dictionary<string, NodeSourceMetadata>(StringComparer.OrdinalIgnoreCase);
         int total = 0;
+        var now = DateTimeOffset.UtcNow;
 
         foreach (var entry in entries)
         {
             if (string.IsNullOrEmpty(entry.content)) continue;
+            var seenAt = entry.seenAt ?? now;
             foreach (var line in SplitNodeLines(entry.content))
             {
                 total++;
                 var fingerprint = NodeFingerprint.Create(line);
-                if (fingerprint == null || !seen.Add(fingerprint)) continue;
+                if (fingerprint == null) continue;
+                if (!seen.Add(fingerprint))
+                {
+                    if (sources.TryGetValue(fingerprint, out var existing))
+                        sources[fingerprint] = existing with
+                        {
+                            LastSeenAt = seenAt > existing.LastSeenAt ? seenAt : existing.LastSeenAt,
+                            Sources = AddSource(existing.Sources, entry.source)
+                        };
+                    continue;
+                }
                 nodes.Add(line);
-                sources[fingerprint] = string.IsNullOrEmpty(entry.source) ? [] : [entry.source];
-            }
-        }
-
-        foreach (var entry in entries)
-        {
-            if (string.IsNullOrEmpty(entry.content)) continue;
-            foreach (var line in SplitNodeLines(entry.content))
-            {
-                var fingerprint = NodeFingerprint.Create(line);
-                if (fingerprint == null || !sources.TryGetValue(fingerprint, out var list) ||
-                    string.IsNullOrEmpty(entry.source) || list.Contains(entry.source, StringComparer.OrdinalIgnoreCase)) continue;
-                list.Add(entry.source);
+                sources[fingerprint] = new NodeSourceMetadata(
+                    string.IsNullOrEmpty(entry.source) ? [] : [entry.source], seenAt, seenAt);
             }
         }
 
@@ -163,6 +164,10 @@ public static class NodeParser
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(plain));
         return (plain, b64, total, nodes.Count, sources);
     }
+
+    private static List<string> AddSource(List<string> sources, string source) =>
+        string.IsNullOrEmpty(source) || sources.Contains(source, StringComparer.OrdinalIgnoreCase)
+            ? sources : [.. sources, source];
 
     private static string? TryDecodeBase64(string s)
     {

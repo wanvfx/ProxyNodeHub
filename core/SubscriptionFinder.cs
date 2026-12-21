@@ -26,7 +26,8 @@ public static partial class SubscriptionFinder
     /// </summary>
     public static async Task<List<SubscriptionLink>> FindLinksAsync(
         GitHubService github, string fullName, CancellationToken ct = default,
-        Action<string>? log = null, string branch = "main", FeatureLibrary? library = null)
+        Action<string>? log = null, string branch = "main", FeatureLibrary? library = null,
+        Action<int>? onInlineNodes = null)
     {
         library ??= FeatureLibrary.Default;
         void Log(string msg) => log?.Invoke(msg);
@@ -204,6 +205,13 @@ public static partial class SubscriptionFinder
         // ═══ Layer 5: README 订阅链接解析 ═══
         Log($"│  [L5] 解析 README 中的订阅链接...");
         var readmeLinks = await ParseReadmeLinks(github, readme, ct);
+        var inlineCount = CountInlineNodes(readme);
+        if (inlineCount > 0)
+        {
+            onInlineNodes?.Invoke(inlineCount);
+            feature.TotalNodes = Math.Max(feature.TotalNodes, inlineCount);
+            Log($"│  [L5] README 内嵌节点: {inlineCount} 个");
+        }
         if (readmeLinks.Count > 0)
             Log($"│  [L5] README 中找到 {readmeLinks.Count} 个有效链接");
         foreach (var link in readmeLinks)
@@ -215,7 +223,7 @@ public static partial class SubscriptionFinder
         if (links.Any(l => l.NodeCount > 0))
         {
             feature.Category = RepoCategory.LinkAggregator;
-            feature.TotalNodes = links.Max(l => l.NodeCount);
+            feature.TotalNodes = Math.Max(feature.TotalNodes, links.Max(l => l.NodeCount));
             library.Save(feature);
             return links;
         }
@@ -236,6 +244,40 @@ public static partial class SubscriptionFinder
 
         library.Save(feature);
         return links;
+    }
+
+    public static int CountInlineNodes(string? readme)
+    {
+        if (string.IsNullOrWhiteSpace(readme)) return 0;
+        var text = readme.Length > 1_000_000 ? readme[..1_000_000] : readme;
+        var nodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match block in Regex.Matches(text, @"```[^\n]*\n([\s\S]*?)```"))
+            AddNodes(nodes, block.Groups[1].Value);
+        text = Regex.Replace(text, @"```[^\n]*\n[\s\S]*?```", " ");
+        foreach (Match match in Regex.Matches(text,
+                     @"(?i)(?:vmess|vless|trojan|ss|ssr|hy2|hysteria2|hysteria|tuic|anytls)://[^\s<>""']+"))
+        {
+            var line = match.Value.TrimEnd('.', ',', ';', ')', ']', '}');
+            if (NodeParser.CountNodes(line) == 1) AddNode(nodes, line);
+        }
+        foreach (Match match in Regex.Matches(text, @"[A-Za-z0-9+/_\-]{80,}={0,2}"))
+            AddNodes(nodes, match.Value);
+        return nodes.Count;
+    }
+
+    private static void AddNodes(HashSet<string> nodes, string content)
+    {
+        foreach (var line in NodeParser.SplitNodeLines(content))
+        {
+            AddNode(nodes, line);
+            if (nodes.Count >= 10_000) return;
+        }
+    }
+
+    private static void AddNode(HashSet<string> nodes, string line)
+    {
+        var fingerprint = NodeFingerprint.Create(line);
+        if (fingerprint != null && nodes.Count < 10_000) nodes.Add(fingerprint);
     }
 
     /// <summary>解析 README 中的 raw.githubusercontent.com 订阅链接</summary>
