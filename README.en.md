@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 # ProxyNodeHub
 
@@ -46,7 +46,7 @@ The table describes the Windows client. Docker Web shares the discovery core and
 
 ## Getting started
 
-1. Grab a build from [Releases](../../releases) — `ProxyNodeHub_v1.0.0_self-contained.zip` if you want zero prerequisites.
+1. Grab a build from [Releases](../../releases) — `ProxyNodeHub_v1.0.1_self-contained.zip` if you want zero prerequisites.
 2. Unzip anywhere and run `ProxyNodeHub.exe`.
 3. Press **F5** (or click 搜索并分析) to search and analyse.
 
