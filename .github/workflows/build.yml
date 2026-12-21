@@ -100,22 +100,19 @@ jobs:
           docker restart proxynodehub-ci
           wait_ready
           node tests/http-smoke.mjs
-      - name: Notice - Docker Hub credentials not configured
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && (vars.DOCKERHUB_USERNAME == '' || secrets.DOCKERHUB_TOKEN == '')
-        shell: bash
-        run: |
-          echo '::warning::Docker Hub publish skipped - DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not configured.'
-          echo 'Build and both architecture smoke tests completed; only publishing was skipped.'
       - name: Publish tested multi-arch image to Docker Hub
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
         shell: bash
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          : "${DOCKERHUB_USERNAME:?Set the DOCKERHUB_USERNAME repository variable}"
-          : "${DOCKERHUB_TOKEN:?Set the DOCKERHUB_TOKEN repository secret}"
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
+            echo '::warning::Docker Hub publish skipped - DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not configured.'
+            echo 'Build and both architecture smoke tests completed; only publishing was skipped.'
+            exit 0
+          fi
           image="$DOCKERHUB_USERNAME/proxynodehub"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
           amd64="$image:amd64-$GITHUB_SHA"
