@@ -24,7 +24,7 @@ public sealed class SpeedTestPanel : UserControl
     internal SpeedTestRunner Runner => _runner;
     private CancellationTokenSource _cts = new();
     private System.Windows.Forms.Timer _pollTimer = null!;
-    private bool _polling, _finished;
+    private bool _polling, _finished, _starting;
     private readonly StringBuilder _logTail = new();
     private readonly object _logGate = new();
 
@@ -47,7 +47,7 @@ public sealed class SpeedTestPanel : UserControl
     public List<SpeedTestNode> Nodes => _nodes;
 
     /// <summary>是否正在运行。</summary>
-    public bool Running => _runner.IsRunning;
+    public bool Running => _starting || _runner.IsRunning;
 
     // ── 控件 ──
     private ModernButton _btnRun = null!, _btnSource = null!, _btnSettings = null!,
@@ -283,12 +283,14 @@ public sealed class SpeedTestPanel : UserControl
     /// <summary>开始测速；运行中再点一次即停止 —— 不为停止额外占一个按钮位。</summary>
     private async Task RunOrStopAsync()
     {
-        if (_runner.IsRunning)
+        if (_starting || _runner.IsRunning)
         {
             Cancel();
             return;
         }
-        await RunAsync();
+        _starting = true;
+        try { await RunAsync(); }
+        finally { _starting = false; }
     }
 
     private void OpenSourceDialog()

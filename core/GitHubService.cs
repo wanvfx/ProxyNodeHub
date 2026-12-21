@@ -5,8 +5,11 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ProxyNodeHub.Tests")]
 
 namespace ProxyNodeHub;
 
@@ -29,6 +32,10 @@ public class GitHubService : IDisposable
     private readonly bool restrictPublicSources;
     private int failedDownloads;
     public int FailedDownloads => Volatile.Read(ref failedDownloads);
+    public int? RateLimitRemaining { get; private set; }
+    internal static TimeSpan DownloadCacheTtl { get; set; } = TimeSpan.FromMinutes(2);
+    private readonly ConcurrentDictionary<string, CacheEntry> downloadCache = new(StringComparer.Ordinal);
+    private sealed record CacheEntry(string Content, string? ETag, DateTimeOffset CachedAt);
 
     private const string ApiBase = "https://api.github.com";
     private const string RawBaseLen = "https://raw.githubusercontent.com/";
@@ -142,19 +149,19 @@ public class GitHubService : IDisposable
     }
 
     // ── REST: 搜索 ──
-    public async Task<List<GitHubRepo>> SearchReposAsync(string query, int perPage, CancellationToken ct = default)
+    public async Task<List<GitHubRepo>> SearchReposAsync(string query, int perPage, CancellationToken ct = default, int page = 1)
     {
         ct.ThrowIfCancellationRequested();
-            var url = $"{ApiBase}/search/repositories?q={Uri.EscapeDataString(query)}&sort=updated&order=desc&per_page={perPage}";
-            using var resp = await _httpApi.GetAsync(url, ct);
-            resp.EnsureSuccessStatusCode();
-            var json = await resp.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(json);
-            var items = doc.RootElement.GetProperty("items");
-            return items.EnumerateArray()
-                .Select(i => JsonSerializer.Deserialize(i.GetRawText(), CoreJsonContext.Default.GitHubRepo)
-                    ?? throw new JsonException("Missing repository object."))
-                .ToList();
+        var url = $"{ApiBase}/search/repositories?q={Uri.EscapeDataString(query)}&sort=updated&order=desc&per_page={perPage}&page={page}";
+        using var resp = await _httpApi.GetAsync(url, ct);
+        EnsureSuccess(resp);
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(json);
+        var items = doc.RootElement.GetProperty("items");
+        return items.EnumerateArray()
+            .Select(i => JsonSerializer.Deserialize(i.GetRawText(), CoreJsonContext.Default.GitHubRepo)
+                ?? throw new JsonException("Missing repository object."))
+            .ToList();
     }
 
     // ── REST: 最近提交 ──
@@ -162,33 +169,50 @@ public class GitHubService : IDisposable
     {
         ct.ThrowIfCancellationRequested();
             var since = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-ddTHH:mm:ssZ");
-            using var resp = await _httpApi.GetAsync($"{ApiBase}/repos/{fullName}/commits?since={since}&per_page=100", ct);
-            resp.EnsureSuccessStatusCode();
-            var json = await resp.Content.ReadAsStringAsync(ct);
-            return JsonSerializer.Deserialize<List<GitHubCommit>>(json) ?? throw new JsonException("Missing commit array.");
+        using var resp = await _httpApi.GetAsync($"{ApiBase}/repos/{fullName}/commits?since={since}&per_page=100", ct);
+        EnsureSuccess(resp);
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        return JsonSerializer.Deserialize<List<GitHubCommit>>(json) ?? throw new JsonException("Missing commit array.");
     }
 
     // ── REST: 获取仓库文件树 ──
     public async Task<List<string>> GetFileTreeAsync(string fullName, CancellationToken ct = default, string branch = "main")
     {
         ct.ThrowIfCancellationRequested();
-            using var resp = await _httpApi.GetAsync($"{ApiBase}/repos/{fullName}/git/trees/{Uri.EscapeDataString(branch)}?recursive=1", ct);
-            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return new();
-            resp.EnsureSuccessStatusCode();
-            var json = await resp.Content.ReadAsStringAsync(ct);
-            using var doc = JsonDocument.Parse(json);
-            var tree = doc.RootElement.GetProperty("tree");
-            var files = new List<string>();
-            foreach (var item in tree.EnumerateArray())
+        using var resp = await _httpApi.GetAsync($"{ApiBase}/repos/{fullName}/git/trees/{Uri.EscapeDataString(branch)}?recursive=1", ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return new();
+        EnsureSuccess(resp);
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(json);
+        var tree = doc.RootElement.GetProperty("tree");
+        var files = new List<string>();
+        foreach (var item in tree.EnumerateArray())
+        {
+            if (item.GetProperty("type").GetString() == "blob")
             {
-                if (item.GetProperty("type").GetString() == "blob")
-                {
-                    var path = item.GetProperty("path").GetString();
-                    if (!string.IsNullOrEmpty(path) && path.Length < 200)
-                        files.Add(path);
-                }
+                var path = item.GetProperty("path").GetString();
+                if (!string.IsNullOrEmpty(path) && path.Length < 200)
+                    files.Add(path);
             }
-            return files;
+        }
+        return files;
+    }
+
+    private void EnsureSuccess(HttpResponseMessage response)
+    {
+        if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) &&
+            int.TryParse(remaining.FirstOrDefault(), out var count))
+            RateLimitRemaining = count;
+        if (response.IsSuccessStatusCode) return;
+        var error = new HttpRequestException($"GitHub API HTTP {(int)response.StatusCode}.", null, response.StatusCode);
+        if (response.Headers.RetryAfter is { } retry)
+            error.Data["RetryAfter"] = retry.Delta ?? TimeSpan.FromSeconds(Math.Max(0, (retry.Date - DateTimeOffset.UtcNow)?.TotalSeconds ?? 0));
+        if (RateLimitRemaining is { } left)
+            error.Data["RateLimitRemaining"] = left;
+        if (response.Headers.TryGetValues("X-RateLimit-Reset", out var reset) &&
+            long.TryParse(reset.FirstOrDefault(), out var seconds))
+            error.Data["RateLimitReset"] = DateTimeOffset.FromUnixTimeSeconds(seconds);
+        throw error;
     }
 
     // ── REST: 获取 README.md 内容 ──
@@ -253,6 +277,8 @@ public class GitHubService : IDisposable
     public async Task<string?> GetUrlAsync(string url, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        if (downloadCache.TryGetValue(url, out var fresh) && DateTimeOffset.UtcNow - fresh.CachedAt < DownloadCacheTtl)
+            return fresh.Content;
         // Desktop keeps its mirror selection; an unattended Web host only fetches
         // supported public sources and cannot follow redirects into the LAN.
         if (restrictPublicSources)
@@ -326,10 +352,22 @@ public class GitHubService : IDisposable
     {
         try
         {
-            using var resp = await _httpRaw.GetAsync(url, ct);
+            downloadCache.TryGetValue(url, out var cached);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (cached is not null && !string.IsNullOrEmpty(cached.ETag))
+                request.Headers.IfNoneMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue(cached.ETag));
+            using var resp = await _httpRaw.SendAsync(request, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotModified && cached is not null)
+            {
+                downloadCache[url] = cached with { CachedAt = DateTimeOffset.UtcNow };
+                return cached.Content;
+            }
             if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
             resp.EnsureSuccessStatusCode();
-            return await resp.Content.ReadAsStringAsync(ct);
+            var content = await resp.Content.ReadAsStringAsync(ct);
+            if (downloadCache.Count >= 256) downloadCache.Clear();
+            downloadCache[url] = new CacheEntry(content, resp.Headers.ETag?.ToString(), DateTimeOffset.UtcNow);
+            return content;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

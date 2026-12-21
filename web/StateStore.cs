@@ -6,7 +6,7 @@ namespace ProxyNodeHub.Web;
 public sealed record DiscoverySettings(int RefreshHours = 6, int RepoCount = 10,
     int InactiveDays = 7, bool AutoRefresh = true, int AnalysisConcurrency = 1,
     bool SkipSearched = false, bool SkipFavorites = false, int SearchHistoryDays = 1,
-    int LogRetentionDays = 7, string DownloadMirror = "")
+    int LogRetentionDays = 7, string DownloadMirror = "", bool ExtendedSearch = false)
 {
     public void Validate()
     {
@@ -150,8 +150,10 @@ public sealed class StateStore
             var next = state;
             if (updated.Length > 0)
             {
-                var urls = updated.SelectMany(r => r.Links).Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0)
-                    .Select(l => l.Url).Distinct(StringComparer.Ordinal).ToArray();
+                var urls = updated.SelectMany(r => r.Links
+                    .Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0)
+                    .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
+                    .Distinct(StringComparer.Ordinal).ToArray();
                 var snapshot = new DiscoverySnapshot(run.FinishedAt, updated, urls);
                 snapshot.Validate();
                 next = MergeSnapshot(state, snapshot);

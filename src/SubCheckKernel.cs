@@ -28,6 +28,7 @@ public static class SubCheckKernel
     {
         Timeout = TimeSpan.FromMinutes(10)
     };
+    private static readonly SemaphoreSlim InstallGate = new(1, 1);
 
     public class ReleaseInfo
     {
@@ -43,7 +44,13 @@ public static class SubCheckKernel
     /// <summary>本地内核版本号；未安装返回 null。</summary>
     public static string? LocalVersion()
     {
-        if (!File.Exists(SpeedTestConfig.KernelPath)) return null;
+        var path = SpeedTestConfig.KernelPath;
+        if (!File.Exists(path))
+        {
+            var backup = path + ".bak";
+            try { if (File.Exists(backup)) File.Move(backup, path); } catch { }
+        }
+        if (!File.Exists(path)) return null;
         return LocalVersionCache;
     }
 
@@ -150,6 +157,15 @@ public static class SubCheckKernel
         ReleaseInfo rel, Action<InstallProgress> onProgress, CancellationToken ct = default,
         Func<string, string>? proxyPrefix = null)
     {
+        await InstallGate.WaitAsync(ct);
+        try { return await InstallCoreAsync(rel, onProgress, ct, proxyPrefix); }
+        finally { InstallGate.Release(); }
+    }
+
+    private static async Task<bool> InstallCoreAsync(
+        ReleaseInfo rel, Action<InstallProgress> onProgress, CancellationToken ct = default,
+        Func<string, string>? proxyPrefix = null)
+    {
         SpeedTestConfig.EnsureDirs();
         var tmpZip = SpeedTestConfig.KernelPath + ".download";
         var bakExe = SpeedTestConfig.KernelPath + ".bak";
@@ -188,19 +204,15 @@ public static class SubCheckKernel
             File.Move(partFile, tmpZip, true);
 
             // ② SHA256 校验 —— 这是个会处理节点凭据的代理二进制，校验是硬要求
-            if (!string.IsNullOrEmpty(rel.ChecksumsUrl))
-            {
-                onProgress(new InstallProgress { Phase = "校验", Percent = 50 });
-                var expected = await FetchExpectedHashAsync(rel.ChecksumsUrl, ct);
-                if (expected != null)
-                {
-                    await using var fs = File.OpenRead(tmpZip);
-                    var actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct));
-                    if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException(
-                            $"SHA256 校验失败\n期望 {expected}\n实际 {actual}");
-                }
-            }
+            if (string.IsNullOrEmpty(rel.ChecksumsUrl))
+                throw new InvalidDataException("缺少 SHA256 校验文件，已终止安装。");
+            onProgress(new InstallProgress { Phase = "校验", Percent = 50 });
+            var expected = await FetchExpectedHashAsync(rel.ChecksumsUrl, ct)
+                ?? throw new InvalidDataException("未能从校验文件中找到目标资产，已终止安装。");
+            await using var fs = File.OpenRead(tmpZip);
+            var actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct));
+            if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"SHA256 校验失败\n期望 {expected}\n实际 {actual}");
             onProgress(new InstallProgress { Phase = "校验", Percent = 100 });
 
             // ③ 备份旧版后替换
@@ -268,6 +280,14 @@ public static class SubCheckKernel
     /// 不做 SHA256 校验 —— 拿不到该版本的 checksums，改为在 UI 明确告知未校验。
     /// </summary>
     public static async Task<bool> InstallFromLocalAsync(
+        string zipPath, ReleaseInfo rel, Action<InstallProgress> onProgress, CancellationToken ct = default)
+    {
+        await InstallGate.WaitAsync(ct);
+        try { return await InstallCoreFromLocalAsync(zipPath, rel, onProgress, ct); }
+        finally { InstallGate.Release(); }
+    }
+
+    private static async Task<bool> InstallCoreFromLocalAsync(
         string zipPath, ReleaseInfo rel, Action<InstallProgress> onProgress, CancellationToken ct = default)
     {
         SpeedTestConfig.EnsureDirs();
@@ -383,10 +403,7 @@ public static class SubCheckKernel
         try
         {
             var txt = await Http.GetStringAsync(checksumsUrl, ct);
-            var m = Regex.Match(txt, @"(?im)^([0-9a-f]{64})\s+\*?" + Regex.Escape(AssetName) + @"\s*$");
-            if (m.Success) return m.Groups[1].Value;
-            m = Regex.Match(txt, @"(?im)^([0-9a-f]{64})\s+" + Regex.Escape(AssetName));
-            return m.Success ? m.Groups[1].Value : null;
+            return KernelChecksum.Parse(txt, AssetName);
         }
         catch { return null; }
     }

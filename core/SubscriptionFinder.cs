@@ -252,7 +252,6 @@ public static partial class SubscriptionFinder
         var seen = new HashSet<string>();
         foreach (Match match in regex.Matches(readme))
         {
-            if (seen.Count >= 5) break;
             var url = match.Value.TrimEnd('.', ')');
             if (seen.Contains(url)) continue;
             seen.Add(url);
@@ -265,6 +264,7 @@ public static partial class SubscriptionFinder
 
             var count = NodeParser.CountNodes(content);
             if (count <= 0) continue;
+            if (result.Count >= 5) break;
 
             result.Add(new SubscriptionLink
             {

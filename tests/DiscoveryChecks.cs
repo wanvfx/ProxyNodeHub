@@ -49,11 +49,19 @@ public static class DiscoveryChecks
             Check(StateStore.SelectRepositories(store.State, ["fixture/c", "FIXTURE/A"]).Length == 2,
                 "Selection resolves only known repositories and preserves the requested scope.");
             Check(DiscoveryApi.SubscriptionUrls(StateStore.SelectRepositories(store.State, ["fixture/c"]))
-                .SequenceEqual([repos[2].Links[0].Url]), "Selected export must not include other repositories.");
+                .SequenceEqual([$"{repos[2].Links[0].Url}#{repos[2].FullName}"]),
+                "Selected export keeps source attribution and excludes other repositories.");
 
             var invalidUrl = Repo("fixture/private");
             invalidUrl.Links[0].Url = "http://127.0.0.1/private";
             Check(DiscoveryApi.SubscriptionUrls([invalidUrl]).Length == 0, "Exports never include unsupported URLs.");
+            var shared = Repo("fixture/shared");
+            var other = Repo("fixture/other");
+            other.Links[0].Url = shared.Links[0].Url;
+            Check(DiscoveryApi.SubscriptionUrls([shared, other]).Length == 2,
+                "The same subscription URL retains attribution for each source repository.");
+            Check(SubscriptionSources.WithRepository($"{shared.Links[0].Url}#old", "fixture/new") == $"{shared.Links[0].Url}#fixture/new",
+                "Source attribution replaces stale fragments without duplicating them.");
 
             // A favorite removed while a queued recheck runs must not reappear at commit.
             store.SetFavorite("fixture/a", false);
@@ -137,9 +145,11 @@ public static class DiscoveryChecks
             store.FinishRun(exploration, run, [added.FullName], merge: true);
             Check(store.State.Current!.Repositories.Length == 4 && store.State.Current.Subscriptions.Length == 4,
                 "Exploring new repositories adds sources without replacing existing ones.");
-            store.FinishRun(exploration, run);
-            Check(store.State.Current!.Repositories.Single().FullName == added.FullName,
-                "Ordinary refresh keeps its complete-snapshot replacement semantics.");
+            store.FinishRun(exploration, run, merge: true);
+            Check(store.State.Current!.Repositories.Length == 4 &&
+                store.State.Current.Repositories.Any(r => r.FullName == added.FullName) &&
+                store.State.Current.Repositories.Any(r => r.FullName == "fixture/a"),
+                "Ordinary refresh retains previous sources when the current successful subset is partial.");
             var legacyFeed = new StateStore(Path.Combine(root, "legacy-feed"), settings);
             var orphanUrl = GitHubService.RawUrl("fixture/legacy", "sub", "main");
             legacyFeed.FinishRun(snapshot with { Subscriptions = [..snapshot.Subscriptions, orphanUrl] }, run);
@@ -157,6 +167,7 @@ public static class DiscoveryChecks
             Check(ReferenceEquals(beforeLimit, legacyFeed.State), "The 200-favorite limit still rejects oversized batches atomically.");
 
             await CheckAnalysisAsync(Path.Combine(root, "analysis"));
+            await CheckRateLimitAsync(Path.Combine(root, "rate-limit"));
             await CheckMirrorsAsync();
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -259,6 +270,38 @@ public static class DiscoveryChecks
         Check(tested.Count == GitHubService.PublicMirrors.Count && tested.All(m => m.LatencyMs >= 0),
             "All fixed mirrors produce isolated latency results.");
         Check(GitHubService.PublicMirrors.All(m => m.LatencyMs == -1), "Testing does not mutate shared mirror configuration.");
+    }
+
+    private static async Task CheckRateLimitAsync(string directory)
+    {
+        var calls = 0;
+        using var github = new GitHubService("synthetic-token", true,
+            new Handler((_, _) =>
+            {
+                Interlocked.Increment(ref calls);
+                var response = new HttpResponseMessage(HttpStatusCode.Forbidden);
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(17));
+                response.Headers.Add("X-RateLimit-Remaining", "0");
+                return Task.FromResult(response);
+            }), new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") })));
+        var features = new FeatureLibrary(directory);
+        try
+        {
+            await DiscoveryWorker.DiscoverAsync(github, new(AutoRefresh: false), features,
+                _ => { }, (_, _) => { }, CancellationToken.None);
+            throw new Exception("Rate-limited discovery must fail without publishing.");
+        }
+        catch (InvalidDataException) { }
+        Check(calls == 1, "A 403 response stops the query loop after one request.");
+
+        calls = 0;
+        var repo = Repo("fixture/rate-limit");
+        var messages = new List<string>();
+        var outcome = await DiscoveryEngine.AnalyzeAsync(github, repo, CancellationToken.None, messages.Add, features);
+        Check(!outcome.CommitsSucceeded && repo.CommitsAnalyzed && repo.ProcessingType == "分析失败",
+            "Permanent HTTP failures are not retried inside repository analysis.");
+        Check(messages.All(m => !m.Contains("重试", StringComparison.Ordinal)),
+            "Permanent HTTP failures stop the retry loop immediately.");
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

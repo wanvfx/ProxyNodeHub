@@ -147,6 +147,8 @@ app.MapGet("/status", (StateStore store, DiscoveryWorker worker) => Results.Ok(n
     generatedAt = store.State.Current?.GeneratedAt, subscriptions = store.State.Current?.Subscriptions.Length ?? 0,
     fresh = store.IsFresh, running = worker.Attempt.Running, nextRunAt = worker.NextRunAt
 }));
+app.MapGet("/metrics", (StateStore store, DiscoveryWorker worker) =>
+    Results.Text(worker.MetricsText(store), "text/plain; version=0.0.4; charset=utf-8"));
 app.MapProxyNodeApi();
 app.MapDiscoveryApi();
 app.MapCheckerApi();

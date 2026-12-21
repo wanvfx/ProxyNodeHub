@@ -12,7 +12,7 @@ namespace ProxyNodeHub;
 public static class NodeParser
 {
     private static readonly string[] Protocols =
-        { "vmess://", "vless://", "trojan://", "ss://", "ssr://", "hy2://", "tuic://" };
+        { "vmess://", "vless://", "trojan://", "ss://", "ssr://", "hy2://", "hysteria2://", "hysteria://", "tuic://", "anytls://" };
 
     /// <summary>统计内容中的节点数 (支持 Base64 订阅 / Clash YAML)</summary>
     public static int CountNodes(string? content)
@@ -28,7 +28,7 @@ public static class NodeParser
             yaml.Load(new System.IO.StringReader(content));
             if (yaml.Documents.Count != 1 || yaml.Documents[0].RootNode is not YamlMappingNode root ||
                 !root.Children.TryGetValue(new YamlScalarNode("proxies"), out var value) || value is not YamlSequenceNode proxies)
-                return 0;
+                return SingBoxJsonAdapter.CountNodes(content);
 
             // Count actual node mappings, never names in proxy-groups or empty templates.
             // This validates subscription structure, not reachability or protocol credentials.
@@ -38,7 +38,7 @@ public static class NodeParser
                 !string.IsNullOrWhiteSpace(Scalar(proxy, "server")) &&
                 int.TryParse(Scalar(proxy, "port"), out var port) && port is >= 1 and <= 65535);
         }
-        catch (YamlException) { return 0; } // Malformed subscriptions are not publishable; never log their secrets.
+        catch (YamlException) { return SingBoxJsonAdapter.CountNodes(content); }
 
         static string? Scalar(YamlMappingNode node, string key) =>
             node.Children.TryGetValue(new YamlScalarNode(key), out var value) && value is YamlScalarNode scalar ? scalar.Value : null;
@@ -86,7 +86,8 @@ public static class NodeParser
             }
 
             if (uri.StartsWith("vless://") || uri.StartsWith("trojan://") ||
-                uri.StartsWith("hy2://") || uri.StartsWith("tuic://"))
+                uri.StartsWith("hy2://") || uri.StartsWith("hysteria2://") ||
+                uri.StartsWith("hysteria://") || uri.StartsWith("tuic://") || uri.StartsWith("anytls://"))
             {
                 var rest = uri[(uri.IndexOf("://") + 3)..];
                 if (rest.Contains('@')) rest = rest[(rest.LastIndexOf('@') + 1)..];
@@ -118,28 +119,49 @@ public static class NodeParser
         return null;
     }
 
-    /// <summary>合并多个订阅内容: 解析 → 按 server:port 去重 → 输出</summary>
+    /// <summary>合并多个订阅内容: 解析 → 规范化指纹去重 → 输出。</summary>
     public static (string plain, string base64, int total, int unique) MergeNodes(List<string> contents)
     {
-        var seen = new HashSet<string>();
+        var result = MergeWithSources(contents.Select(content => ("", content)).ToList());
+        return (result.plain, result.base64, result.total, result.unique);
+    }
+
+    public static (string plain, string base64, int total, int unique, Dictionary<string, List<string>> sources)
+        MergeWithSources(List<(string source, string content)> entries)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nodes = new List<string>();
+        var sources = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         int total = 0;
 
-        foreach (var content in contents)
+        foreach (var entry in entries)
         {
-            if (string.IsNullOrEmpty(content)) continue;
-            foreach (var line in SplitNodeLines(content))
+            if (string.IsNullOrEmpty(entry.content)) continue;
+            foreach (var line in SplitNodeLines(entry.content))
             {
                 total++;
-                var key = GetDedupKey(line) ?? "h:" + line;
-                if (seen.Add(key))
-                    nodes.Add(line);
+                var fingerprint = NodeFingerprint.Create(line);
+                if (fingerprint == null || !seen.Add(fingerprint)) continue;
+                nodes.Add(line);
+                sources[fingerprint] = string.IsNullOrEmpty(entry.source) ? [] : [entry.source];
+            }
+        }
+
+        foreach (var entry in entries)
+        {
+            if (string.IsNullOrEmpty(entry.content)) continue;
+            foreach (var line in SplitNodeLines(entry.content))
+            {
+                var fingerprint = NodeFingerprint.Create(line);
+                if (fingerprint == null || !sources.TryGetValue(fingerprint, out var list) ||
+                    string.IsNullOrEmpty(entry.source) || list.Contains(entry.source, StringComparer.OrdinalIgnoreCase)) continue;
+                list.Add(entry.source);
             }
         }
 
         var plain = string.Join("\n", nodes);
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(plain));
-        return (plain, b64, total, nodes.Count);
+        return (plain, b64, total, nodes.Count, sources);
     }
 
     private static string? TryDecodeBase64(string s)

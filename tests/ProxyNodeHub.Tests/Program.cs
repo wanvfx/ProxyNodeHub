@@ -24,7 +24,18 @@ Check(NodeParser.CountNodes(node) == 1, "URI node count");
 Check(NodeParser.CountNodes(Convert.ToBase64String(Encoding.UTF8.GetBytes(node))) == 1, "Base64 node count");
 Check(NodeParser.CountNodes("proxies:\nproxy-groups:\n  - name: Auto\n    type: select\n    proxies: [DIRECT]") == 0,
     "Empty Clash template must not count proxy groups as nodes");
-Check(NodeParser.CountNodes("proxies:\n  - name: fixture\n    type: ss\n    server: example.com\n    port: 443") == 1, "Clash count");
+    Check(NodeParser.CountNodes("proxies:\n  - name: fixture\n    type: ss\n    server: example.com\n    port: 443") == 1, "Clash count");
+    Check(NodeParser.CountNodes("""
+        {"outbounds":[
+          {"type":"selector","tag":"proxy"},
+          {"type":"vless","tag":"node-a","server":"example.com","server_port":443},
+          {"type":"anytls","tag":"node-b","server":"example.org","server_port":8443},
+          {"type":"direct","tag":"direct"}
+        ]}
+        """) == 2, "sing-box counts real proxy outbounds and excludes control types");
+    Check(NodeParser.CountNodes("anytls://password@example.com:443#node") == 1 &&
+        NodeParser.GetDedupKey("anytls://password@example.com:443#node") == "example.com:443",
+        "anytls URI recognition and dedup");
 foreach (var invalidYaml in new[]
 {
     "# proxies: are supplied by another file\nproxy-groups:\n  - name: Auto",
@@ -52,6 +63,15 @@ Check(NodeParser.CountNodes("proxies: [{name: \"节点 🧪\", type: ss, server:
 Check(NodeParser.CountNodes("invalid") == 0, "Invalid subscription");
 var merged = NodeParser.MergeNodes([node, node]);
 Check(merged.total == 2 && merged.unique == 1, "Existing merge semantics");
+var reordered = "vless://fixture@EXAMPLE.com:443?security=tls&sni=cdn.example.com#other";
+var canonical = "vless://fixture@example.com:443?sni=cdn.example.com&security=tls#canonical";
+Check(NodeFingerprint.Create(reordered) == NodeFingerprint.Create(canonical),
+    "Fingerprint normalizes host, fragment and query order");
+Check(NodeFingerprint.Create("vless://other@example.com:443?sni=cdn.example.com&security=tls") != NodeFingerprint.Create(canonical),
+    "Fingerprint preserves credential identity");
+var sourced = NodeParser.MergeWithSources([("fixture/a", canonical), ("fixture/b", reordered)]);
+Check(sourced.unique == 1 && sourced.sources.Values.Single().SequenceEqual(["fixture/a", "fixture/b"]),
+    "Merged nodes retain all source repositories");
 var repo = new RepoInfo { FullName = "fixture/repo", Stars = 42,
     Links = [new() { NodeCount = 10, IsAnalyzed = true }] };
 Check(GitHubAnalyzer.BestNodeCount(repo) == 10, "Best validated count");
@@ -144,6 +164,29 @@ try
     }
     Check(rawRequests.Count == 2 && GitHubService.IsAllowedSubscription("https://nodes.udptoos.com/subscriptions/base64.txt"),
         "Blocked URLs never reach HTTP and supported external source remains allowed");
+    var cacheHits = 0;
+    using var cached = new GitHubService(restrictPublicSources: true,
+        apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
+        rawHandler: new StubHandler((request, _) =>
+        {
+            cacheHits++;
+            if (request.Headers.IfNoneMatch.Count > 0)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified));
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(node) };
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"fixture-v1\"");
+            return Task.FromResult(response);
+        }));
+    var cacheUrl = "https://raw.githubusercontent.com/fixture/cache/main/sub";
+    var previousCacheTtl = GitHubService.DownloadCacheTtl;
+    try
+    {
+        Check(await cached.GetUrlAsync(cacheUrl) == node && await cached.GetUrlAsync(cacheUrl) == node && cacheHits == 1,
+            "Fresh subscription cache avoids a duplicate download");
+        GitHubService.DownloadCacheTtl = TimeSpan.Zero;
+        Check(await cached.GetUrlAsync(cacheUrl) == node && cacheHits == 2,
+            "Expired cache revalidates with If-None-Match");
+    }
+    finally { GitHubService.DownloadCacheTtl = previousCacheTtl; }
     foreach (var status in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden })
     {
         using var denied = new GitHubService(apiHandler: new StubHandler((_, _) => Reply("{}", status)),
@@ -182,13 +225,28 @@ try
     Check(links.Count == 1 && links[0].Name == "deep/clash.yaml" && links[0].Type == "Clash" &&
         links[0].Url == readmeUrl && links[0].NodeCount == 2 && links[0].IsValid && links[0].IsAnalyzed,
         "L5 README uses third capture group for path, type, and name");
+    var noisyReadme = string.Concat(Enumerable.Range(1, 6)
+        .Select(i => $"![badge](https://raw.githubusercontent.com/fixture/noisy/stable/images/{i}.png) ")) +
+        $"[subscription](https://raw.githubusercontent.com/fixture/noisy/stable/sub.txt)";
+    using var noisy = new GitHubService(restrictPublicSources: true,
+        apiHandler: new StubHandler((request, _) => Reply(request.RequestUri!.AbsolutePath.EndsWith("/commits")
+            ? "[]" : "{\"tree\":[]}")),
+        rawHandler: new StubHandler((request, _) => request.RequestUri!.AbsoluteUri.EndsWith("/README.md")
+            ? Reply(noisyReadme)
+            : request.RequestUri!.AbsoluteUri.EndsWith("/sub.txt")
+                ? Reply(nodes) : Reply("", HttpStatusCode.NotFound)));
+    var noisyStore = new FeatureLibrary(Path.Combine(root, "noisy-readme"));
+    var noisyLinks = await SubscriptionFinder.FindLinksAsync(noisy, "fixture/noisy", branch: "stable", library: noisyStore);
+    Check(noisyLinks.Any(l => l.Url.EndsWith("/sub.txt") && l.NodeCount == 2),
+        "Non-node README links do not consume the valid candidate budget");
 
     var analyzed = new RepoInfo { FullName = "fixture/readme", Branch = "stable" };
     var analysis = await DiscoveryEngine.AnalyzeAsync(readme, analyzed, default, library: readmeStore);
     Check(analysis.CommitsSucceeded && analysis.SubscriptionsSucceeded && analyzed.CommitsAnalyzed &&
         analyzed.TotalNodes == 2 && analyzed.Score == GitHubAnalyzer.CalculateScore(analyzed),
         "Both hosts share commit, subscription, node-count and score orchestration");
-    Check(DiscoveryEngine.Queries().Length == 8, "Shared search queries");
+    Check(DiscoveryEngine.Queries().Length == 8 && DiscoveryEngine.Queries(extended: true).Length == 16,
+        "Shared and extended search query presets");
 
     using var cancelled = new CancellationTokenSource();
     using var cancelling = new GitHubService(restrictPublicSources: true,
@@ -213,6 +271,8 @@ await WebChecks.RunAsync();
 await ConnectionChecks.RunAsync();
 await DiscoveryChecks.RunAsync();
 await CheckerChecks.RunAsync();
+await KernelChecks.RunAsync();
+await WorkflowChecks.RunAsync();
 
 sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
 {

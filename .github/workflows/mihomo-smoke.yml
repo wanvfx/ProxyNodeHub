@@ -1,0 +1,58 @@
+name: mihomo smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_url:
+        description: HTTPS URL of a complete Clash YAML with a loopback controller and Auto group
+        required: false
+        type: string
+      config_path:
+        description: Repository-relative path to a complete Clash YAML
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download and verify mihomo
+        env:
+          VERSION: v1.19.35
+          SHA256: 1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a
+        run: |
+          set -euo pipefail
+          curl -fL "https://github.com/MetaCubeX/mihomo/releases/download/${VERSION}/mihomo-linux-amd64-${VERSION}.gz" -o mihomo.gz
+          printf '%s  %s\n' "$SHA256" mihomo.gz | sha256sum --check
+          gzip -dc mihomo.gz > mihomo
+          chmod +x mihomo
+      - name: Prepare configuration
+        env:
+          CONFIG_URL: ${{ inputs.config_url }}
+          CONFIG_PATH: ${{ inputs.config_path }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$CONFIG_PATH" ]]; then
+            cp "$CONFIG_PATH" mihomo-config.yaml
+          elif [[ -n "$CONFIG_URL" ]]; then
+            curl -fL "$CONFIG_URL" -o mihomo-config.yaml
+          else
+            echo 'Provide config_url or config_path.' >&2
+            exit 1
+          fi
+          chmod 600 mihomo-config.yaml
+      - name: Run mihomo smoke
+        env:
+          MIHOMO_BIN: ${{ github.workspace }}/mihomo
+          MIHOMO_SECRET: ${{ secrets.MIHOMO_SECRET }}
+        run: node ci/mihomo-smoke.mjs mihomo-config.yaml
+      - name: Remove configuration
+        if: always()
+        run: rm -f mihomo-config.yaml mihomo.gz

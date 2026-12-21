@@ -54,9 +54,12 @@ public static class DiscoveryApi
         });
     }
 
-    public static string[] SubscriptionUrls(IEnumerable<RepoInfo> repositories) => repositories.SelectMany(r => r.Links)
-        .Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 && GitHubService.IsAllowedSubscription(l.Url))
-        .Select(l => l.Url).Distinct(StringComparer.Ordinal).ToArray();
+    public static string[] SubscriptionUrls(IEnumerable<RepoInfo> repositories) => repositories
+        .SelectMany(r => r.Links
+            .Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 && GitHubService.IsAllowedSubscription(l.Url))
+            .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
 
     private static IResult QueueResult(bool accepted) => accepted
         ? Results.Accepted(value: new { message = "发现任务已排队。" })

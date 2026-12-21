@@ -13,5 +13,7 @@
     <Compile Include="../ConnectionChecks.cs" />
     <Compile Include="../DiscoveryChecks.cs" />
     <Compile Include="../CheckerChecks.cs" />
+    <Compile Include="../KernelChecks.cs" />
+    <Compile Include="../WorkflowChecks.cs" />
   </ItemGroup>
 </Project>

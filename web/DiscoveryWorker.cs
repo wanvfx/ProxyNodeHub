@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ProxyNodeHub;
+using System.Net;
 
 namespace ProxyNodeHub.Web;
 
@@ -17,6 +18,10 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
     private sealed record RunRequest(bool Explore = false, RepoInfo[]? Repositories = null);
     private RunRequest? requested;
     private DateTimeOffset? lastFinished;
+    private long totalRuns, failedRuns, lastRunMilliseconds;
+    public long TotalRuns => Volatile.Read(ref totalRuns);
+    public long FailedRuns => Volatile.Read(ref failedRuns);
+    public long LastRunMilliseconds => Volatile.Read(ref lastRunMilliseconds);
     public AttemptStatus Attempt { get { lock (gate) return attempt; } }
     public LogEntry[] Logs { get { lock (gate) return (logs.Count > 0 ? logs.ToArray() : store.State.History.FirstOrDefault()?.Logs ?? [])
         .Where(l => l.At >= DateTimeOffset.UtcNow.AddDays(-store.State.Settings.LogRetentionDays)).ToArray(); } }
@@ -156,6 +161,9 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             }
             if (error is not null) Log(error);
             var finished = DateTimeOffset.UtcNow;
+            Interlocked.Increment(ref totalRuns);
+            if (error is not null) Interlocked.Increment(ref failedRuns);
+            Volatile.Write(ref lastRunMilliseconds, (long)(finished - started).TotalMilliseconds);
             try
             {
                 lock (gate)
@@ -164,7 +172,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                         store.FinishRecheck(rechecked ?? [], new(started, finished, rechecked is { Length: > 0 },
                             rechecked?.SelectMany(r => r.Links).Select(l => l.Url).Distinct().Count() ?? 0, error, Logs));
                     else store.FinishRun(snapshot, new(started, finished, snapshot is not null,
-                        snapshot?.Subscriptions.Length ?? 0, error, Logs), searched.ToArray(), merge: work.Explore);
+                        snapshot?.Subscriptions.Length ?? 0, error, Logs), searched.ToArray(), merge: true);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -174,7 +182,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             }
             lock (gate)
             {
-                lastFinished = finished;
+        lastFinished = finished;
                 active!.Dispose();
                 active = null;
                 attempt = attempt with { Running = false, Error = error, Phase = error is null ? "更新完成" : "本轮未完成" };
@@ -182,22 +190,60 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         }
     }
 
-    internal static async Task<DiscoverySnapshot> DiscoverAsync(GitHubService github, DiscoverySettings settings,
+    public string MetricsText(StateStore store)
+    {
+        var current = store.State.Current;
+        return $"""
+            # HELP proxynodehub_discovery_runs_total Completed discovery runs.
+            # TYPE proxynodehub_discovery_runs_total counter
+            proxynodehub_discovery_runs_total {TotalRuns}
+            # HELP proxynodehub_discovery_failed_runs_total Failed discovery runs.
+            # TYPE proxynodehub_discovery_failed_runs_total counter
+            proxynodehub_discovery_failed_runs_total {FailedRuns}
+            # HELP proxynodehub_discovery_last_run_milliseconds Last run duration in milliseconds.
+            # TYPE proxynodehub_discovery_last_run_milliseconds gauge
+            proxynodehub_discovery_last_run_milliseconds {LastRunMilliseconds}
+            # HELP proxynodehub_discovery_running Whether a discovery run is active.
+            # TYPE proxynodehub_discovery_running gauge
+            proxynodehub_discovery_running {(Attempt.Running ? 1 : 0)}
+            # HELP proxynodehub_discovery_repositories Current retained repositories.
+            # TYPE proxynodehub_discovery_repositories gauge
+            proxynodehub_discovery_repositories {current?.Repositories.Length ?? 0}
+            # HELP proxynodehub_discovery_subscriptions Current retained subscriptions.
+            # TYPE proxynodehub_discovery_subscriptions gauge
+            proxynodehub_discovery_subscriptions {current?.Subscriptions.Length ?? 0}
+
+            """;
+    }
+
+    public static async Task<DiscoverySnapshot> DiscoverAsync(GitHubService github, DiscoverySettings settings,
         FeatureLibrary features, Action<string> log, Action<int, int> progress, CancellationToken ct,
         HashSet<string>? exclusions = null, Action<string>? analyzed = null)
     {
         var found = new Dictionary<string, GitHubRepo>(StringComparer.OrdinalIgnoreCase);
         var failedSearches = 0;
-        foreach (var query in DiscoveryEngine.Queries(settings.InactiveDays))
+        var queries = DiscoveryEngine.Queries(settings.InactiveDays, settings.ExtendedSearch);
+        foreach (var query in queries)
         {
             ct.ThrowIfCancellationRequested();
+            if (settings.ExtendedSearch && github.RateLimitRemaining <= 2)
+            {
+                log("GitHub 搜索配额余量不足，扩展查询提前停止。");
+                break;
+            }
             try
             {
-                foreach (var repo in await github.SearchReposAsync(query, 30, ct))
+                foreach (var repo in await github.SearchReposAsync(query, 100, ct, page: 1))
                     if (!repo.Fork && !GitHubAnalyzer.IsStale(repo) && exclusions?.Contains(repo.FullName) != true)
                         found.TryAdd(repo.FullName, repo);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            {
+                failedSearches++;
+                log($"搜索请求被限流或拒绝（HTTP {(int)ex.StatusCode}），本轮停止继续查询。");
+                break;
+            }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
             {
                 failedSearches++;
@@ -214,7 +260,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         var result = await AnalyzeRepositoriesAsync(github, candidates, settings, features, log, progress, ct, analyzed: analyzed);
         ct.ThrowIfCancellationRequested();
         var repos = result.Repositories;
-        var urls = repos.SelectMany(r => r.Links).Select(l => l.Url).Distinct(StringComparer.Ordinal).ToArray();
+        var urls = repos.SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
+            .Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length == 0) throw new InvalidDataException("本轮没有验证通过的订阅，保留上次有效结果。");
         return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, result.Failed, github.FailedDownloads);
     }

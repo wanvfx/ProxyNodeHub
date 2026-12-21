@@ -4,6 +4,9 @@
     <Project Path="src/ProxyNodeHub.csproj" />
     <Project Path="web/ProxyNodeHub.Web.csproj" />
   </Folder>
+  <Folder Name="/headless/">
+    <Project Path="headless/ProxyNodeHub.Headless.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/ProxyNodeHub.Tests/ProxyNodeHub.Tests.csproj" />
   </Folder>

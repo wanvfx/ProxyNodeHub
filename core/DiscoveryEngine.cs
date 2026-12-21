@@ -5,11 +5,15 @@ public sealed record AnalysisResult(bool CommitsSucceeded, bool SubscriptionsSuc
 // Both hosts use this analysis pipeline; each host owns scheduling and UI state.
 public static class DiscoveryEngine
 {
-    public static string[] Queries(int days = 7)
+    public static string[] Queries(int days = 7, bool extended = false)
     {
         var since = DateTime.UtcNow.AddDays(-days).ToString("yyyy-MM-dd");
-        return new[] { "v2ray nodes", "free proxy subscription", "clash nodes", "免费节点",
-            "v2ray 订阅", "free v2ray", "trojan nodes", "sing-box subscription" }
+        var queries = new[] { "v2ray nodes", "free proxy subscription", "clash nodes", "免费节点",
+            "v2ray 订阅", "free v2ray", "trojan nodes", "sing-box subscription" };
+        if (extended)
+            queries = queries.Concat(new[] { "vless reality", "hysteria2", "anytls", "mihomo",
+                "telegram-configs", "clash subscription", "free proxy sub", "节点 订阅" }).ToArray();
+        return queries
             .Select(q => $"{q} pushed:>{since}").ToArray();
     }
 
@@ -46,7 +50,7 @@ public static class DiscoveryEngine
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
             {
-                if (attempt < maxRetries)
+                if (attempt < maxRetries && !IsRateLimited(ex))
                 {
                     Log($"│  ⚠ 提交获取失败 ({ex.Message}), 重试 {attempt + 1}/{maxRetries}...");
                 }
@@ -56,6 +60,7 @@ public static class DiscoveryEngine
                     repo.CommitsLast7Days = 0;
                     repo.ProcessingType = "分析失败";
                     repo.CommitsAnalyzed = true;
+                    if (IsRateLimited(ex)) break;
                 }
             }
         }
@@ -98,7 +103,7 @@ public static class DiscoveryEngine
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
             {
-                if (attempt < maxRetries)
+                if (attempt < maxRetries && !IsRateLimited(ex))
                 {
                     Log($"│  ⚠ 链接获取失败 ({ex.Message}), 重试 {attempt + 1}/{maxRetries}...");
                 }
@@ -107,6 +112,7 @@ public static class DiscoveryEngine
                     Log($"│  ✗ 链接分析失败: {ex.Message}");
                     repo.Links = new List<SubscriptionLink>();
                     repo.TotalNodes = 0;
+                    if (IsRateLimited(ex)) break;
                 }
             }
         }
@@ -115,4 +121,7 @@ public static class DiscoveryEngine
         Log($"└─ 完成 [评分: {repo.Score}]");
         return new(commitsSucceeded, subscriptionsSucceeded);
     }
+
+    private static bool IsRateLimited(Exception error) =>
+        error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests };
 }

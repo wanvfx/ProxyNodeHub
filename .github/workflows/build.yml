@@ -75,7 +75,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
       - name: Build Linux amd64 image (local integration test)
         run: >-
-          docker build --platform linux/amd64
+          docker buildx build --platform linux/amd64 --load
           --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
           --label "org.opencontainers.image.revision=$GITHUB_SHA"
           -t proxynodehub:ci .
@@ -100,8 +100,14 @@ jobs:
           docker restart proxynodehub-ci
           wait_ready
           node tests/http-smoke.mjs
+      - name: Notice - Docker Hub credentials not configured
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && (vars.DOCKERHUB_USERNAME == '' || secrets.DOCKERHUB_TOKEN == '')
+        shell: bash
+        run: |
+          echo '::warning::Docker Hub publish skipped - DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is not configured.'
+          echo 'Build and both architecture smoke tests completed; only publishing was skipped.'
       - name: Publish tested multi-arch image to Docker Hub
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && vars.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
         shell: bash
         env:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
@@ -112,19 +118,42 @@ jobs:
           : "${DOCKERHUB_TOKEN:?Set the DOCKERHUB_TOKEN repository secret}"
           image="$DOCKERHUB_USERNAME/proxynodehub"
           printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          amd64="$image:amd64-$GITHUB_SHA"
+          arm64="$image:arm64-$GITHUB_SHA"
+          docker tag proxynodehub:ci "$amd64"
+          docker push "$amd64"
+
+          docker buildx build --platform linux/arm64 --load \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t proxynodehub:ci-arm64 .
+          docker run -d --name proxynodehub-ci-arm64 -p 127.0.0.1:8390:8080 \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -v proxynodehub-ci-arm64:/data -e AUTO_REFRESH=false \
+            -e ADMIN_PASSWORD=synthetic-test-password-only proxynodehub:ci-arm64
+          arm_ready=false
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:8390/live; then arm_ready=true; break; fi
+            sleep 2
+          done
+          if [[ "$arm_ready" != true ]]; then docker logs proxynodehub-ci-arm64; exit 1; fi
+          BASE_URL=http://127.0.0.1:8390 node tests/http-smoke.mjs
+          docker restart proxynodehub-ci-arm64
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:8390/live; then break; fi
+            sleep 2
+          done
+          BASE_URL=http://127.0.0.1:8390 node tests/http-smoke.mjs
+          docker tag proxynodehub:ci-arm64 "$arm64"
+          docker push "$arm64"
+
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
           else
             tag=latest
           fi
-          # 多架构一次构建并推送：linux/amd64 + linux/arm64 共享同一 manifest
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$image:sha-$GITHUB_SHA" \
-            --tag "$image:$tag" \
-            --push .
+          docker buildx imagetools create -t "$image:sha-$GITHUB_SHA" "$amd64" "$arm64"
+          docker buildx imagetools create -t "$image:$tag" "$amd64" "$arm64"
           printf 'Published `%s:sha-%s` and `%s:%s` (linux/amd64, linux/arm64) after all tests passed.\n' \
             "$image" "$GITHUB_SHA" "$image" "$tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Cleanup
@@ -132,4 +161,6 @@ jobs:
         run: |
           docker logout
           docker rm -f proxynodehub-ci || true
+          docker rm -f proxynodehub-ci-arm64 || true
           docker volume rm proxynodehub-ci || true
+          docker volume rm proxynodehub-ci-arm64 || true

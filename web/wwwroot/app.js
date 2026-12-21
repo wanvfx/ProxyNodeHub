@@ -45,9 +45,15 @@ function formatDate(value, short = false) {
   }).format(date);
 }
 
-function filterCheckerNodes(nodes, query, sort = "original", positiveOnly = false) {
+function filterCheckerNodes(nodes, query, sort = "original", positiveOnly = false, country = "") {
   const term = query.trim().toLocaleLowerCase();
-  const visible = nodes.filter(node => `${node.name} ${node.type} ${node.country || ""} ${node.subTag || ""}`.toLocaleLowerCase().includes(term) && (!positiveOnly || node.speed > 0));
+  const selected = country.trim().toLocaleUpperCase();
+  const visible = nodes.filter(node => {
+    const code = (node.country || "").trim().toLocaleUpperCase();
+    const countryMatch = !selected || (selected === "__UNKNOWN__" ? !code : code === selected);
+    return `${node.name} ${node.type} ${node.country || ""} ${node.subTag || ""}`.toLocaleLowerCase().includes(term)
+      && (!positiveOnly || node.speed > 0) && countryMatch;
+  });
   if (sort.startsWith("speed-")) visible.sort((a, b) => (Number(a.speed || 0) - Number(b.speed || 0)) * (sort === "speed-asc" ? 1 : -1));
   if (sort === "name") visible.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
   return visible;
@@ -135,6 +141,8 @@ if (typeof document === "undefined") {
     assert.equal(formatDate(null), "—");
     assert.equal(formatDate("invalid"), "时间不可用");
     assert.equal(filterCheckerNodes([{ name: "测试节点", type: "vless", country: "JP" }], " jp ").length, 1);
+    assert.equal(filterCheckerNodes([{ name: "a", country: "jp" }, { name: "b", country: "US" }, { name: "c" }], "", "original", false, "JP").length, 1);
+    assert.equal(filterCheckerNodes([{ name: "a", country: "jp" }, { name: "b" }], "", "original", false, "__unknown__").length, 1);
     assert.equal(filterCheckerNodes([{ name: "测试节点", type: "vless" }], "trojan").length, 0);
     const nodes = [{ name: "b", speed: 0, subTag: "来源甲" }, { name: "a", speed: 30, subTag: "来源甲" }, { name: "c", speed: 10 }];
     assert.deepEqual(filterCheckerNodes(nodes, "", "speed-desc", true).map(n => n.speed), [30, 10]);
@@ -1001,7 +1009,11 @@ function startWorkspace() {
       return;
     }
     text("checker-result-time", `最近完成于 ${formatDate(checkerResults.checkedAt)}`);
-    const visible = filterCheckerNodes(checkerResults.nodes, $("node-search").value, $("node-sort").value, $("node-positive-speed").checked);
+    const countries = [...new Set(checkerResults.nodes.map(node => (node.country || "").trim().toLocaleUpperCase()).filter(Boolean))].sort();
+    const selectedCountry = $("node-country").value;
+    $("node-country").replaceChildren(new Option("全部地区", ""), new Option("未知地区", "__unknown__"), ...countries.map(code => new Option(code, code)));
+    if (selectedCountry && [...countries, "__unknown__"].includes(selectedCountry)) $("node-country").value = selectedCountry;
+    const visible = filterCheckerNodes(checkerResults.nodes, $("node-search").value, $("node-sort").value, $("node-positive-speed").checked, $("node-country").value);
     $("node-source-counts").replaceChildren(...retainedSources(checkerResults.nodes).map(source => {
       const item = make("li");
       const repo = sourceRepository(source.tag, [...state.repositories, ...state.favorites]);
@@ -1395,6 +1407,7 @@ function startWorkspace() {
   $("node-next").addEventListener("click", () => { nodePage += 1; renderCheckerData(); });
   $("features-refresh").addEventListener("click", loadFeatures);
   $("checker-refresh").addEventListener("click", readChecker);
+  $("node-country").addEventListener("change", () => { nodePage = 1; renderCheckerData(); });
   $("session-retry").addEventListener("click", getSession);
   $("state-retry").addEventListener("click", loadState);
   $("dismiss-notice").addEventListener("click", () => { $("action-notice").hidden = true; });
