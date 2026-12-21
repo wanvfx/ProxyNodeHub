@@ -333,6 +333,7 @@ await KernelChecks.RunAsync();
 await WorkflowChecks.RunAsync();
 await SingBoxChecks.RunAsync();
 await LazyCatChecks.RunAsync();
+await ReleaseChecks.RunAsync();
 
 sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
 {

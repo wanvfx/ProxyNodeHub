@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create or update the GitHub Release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -42,17 +48,26 @@ jobs:
       - name: Package
         run: |
           New-Item -ItemType Directory -Force -Path Releases | Out-Null
-          $version = "${{ github.ref_name }}"
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { (Select-Xml -Path src/ProxyNodeHub.csproj -XPath '//Version').Node.InnerText }
+          if (-not $version.StartsWith('v')) { $version = "v$version" }
           Compress-Archive -Path dist/release/self-contained/* -DestinationPath "Releases/ProxyNodeHub_${version}_self-contained.zip" -CompressionLevel Optimal -Force
           Compress-Archive -Path dist/release/framework-dependent/* -DestinationPath "Releases/ProxyNodeHub_${version}_framework-dependent.zip" -CompressionLevel Optimal -Force
           $hashes = Get-ChildItem Releases/*.zip | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $($_.Path.Split('\')[-1])" }
           Set-Content -Path Releases/SHA256SUMS.txt -Value $hashes -Encoding ascii
-      - name: Generate SBOM
+      - name: Generate self-contained SBOM
         uses: anchore/sbom-action@v0
         with:
-          path: Releases
+          path: dist/release/self-contained
           format: spdx-json
-          output-file: sbom.spdx.json
+          output-file: sbom-self-contained.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Generate framework-dependent SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: dist/release/framework-dependent
+          format: spdx-json
+          output-file: sbom-framework-dependent.spdx.json
           upload-artifact: false
           upload-release-assets: false
       - name: Attest build provenance
@@ -60,6 +75,7 @@ jobs:
         with:
           subject-path: Releases/*.zip
       - name: Publish release
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,15 +85,16 @@ jobs:
             gh release create $tag --verify-tag --title "ProxyNodeHub $tag" --generate-notes
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload $tag Releases/*.zip Releases/SHA256SUMS.txt sbom.spdx.json --clobber
+          gh release upload $tag Releases/*.zip Releases/SHA256SUMS.txt sbom-self-contained.spdx.json sbom-framework-dependent.spdx.json --clobber
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ github.ref_name }}
+          name: release-${{ github.ref_name }}-${{ github.run_number }}
           path: |
             Releases/*.zip
             Releases/SHA256SUMS.txt
-            sbom.spdx.json
+            sbom-self-contained.spdx.json
+            sbom-framework-dependent.spdx.json
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

@@ -17,5 +17,6 @@
     <Compile Include="../WorkflowChecks.cs" />
     <Compile Include="../SingBoxChecks.cs" />
     <Compile Include="../LazyCatChecks.cs" />
+    <Compile Include="../ReleaseChecks.cs" />
   </ItemGroup>
 </Project>
