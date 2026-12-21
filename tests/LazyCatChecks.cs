@@ -60,6 +60,7 @@ public static class LazyCatChecks
         Check(workflowText.Contains("ca-x/lazycat-github-action@v1", StringComparison.Ordinal) &&
             workflowText.Contains("lazycat-v$version", StringComparison.Ordinal) &&
             workflowText.Contains("force_build", StringComparison.Ordinal) &&
+            workflowText.Contains("shell: pwsh", StringComparison.Ordinal) &&
             workflowText.Contains("schedule:", StringComparison.Ordinal),
             "LazyCat publishes from the maintained action under independent lazycat-v tags");
         Console.WriteLine("LazyCat package and digest release checks passed.");

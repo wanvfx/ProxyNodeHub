@@ -48,6 +48,7 @@ jobs:
           config: .github/lazycat-action.yml
           version: ${{ steps.check.outputs.version }}
       - name: Publish independent LazyCat release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
