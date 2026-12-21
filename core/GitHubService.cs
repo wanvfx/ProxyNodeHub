@@ -24,7 +24,8 @@ public class ProxyMirror
     public bool IsDefault;           // 是否为默认(直连)
 }
 
-public sealed record ExternalSourceOptions(bool AllowGist = false, bool AllowJsDelivr = false);
+public sealed record ExternalSourceOptions(bool AllowGist = false, bool AllowJsDelivr = false,
+    bool AllowGitLab = false, bool AllowCodeberg = false);
 
 public class GitHubService : IDisposable
 {
@@ -404,17 +405,26 @@ public class GitHubService : IDisposable
         !Uri.UnescapeDataString(uri.AbsolutePath).Contains("/../", StringComparison.Ordinal) &&
         (uri.Host == "raw.githubusercontent.com" || uri.Host == "nodes.udptoos.com" ||
          options?.AllowGist == true && IsGistSource(uri) ||
-         options?.AllowJsDelivr == true && IsJsDelivrSource(uri));
+         options?.AllowJsDelivr == true && IsJsDelivrSource(uri) ||
+         options?.AllowGitLab == true && IsGitLabSource(uri) ||
+         options?.AllowCodeberg == true && IsCodebergSource(uri));
 
     private static bool IsExternalSubscription(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        uri.Host is "gist.githubusercontent.com" or "cdn.jsdelivr.net" or "fastly.jsdelivr.net" or "testingcf.jsdelivr.net";
+        uri.Host is "gist.githubusercontent.com" or "cdn.jsdelivr.net" or "fastly.jsdelivr.net" or "testingcf.jsdelivr.net"
+            or "gitlab.com" or "codeberg.org";
 
     public static bool IsGistSubscription(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && IsGistSource(uri);
 
     public static bool IsJsDelivrSubscription(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && IsJsDelivrSource(uri);
+
+    public static bool IsGitLabSubscription(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && IsGitLabSource(uri);
+
+    public static bool IsCodebergSubscription(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && IsCodebergSource(uri);
 
     private static bool IsGistSource(Uri uri) =>
         uri.Host == "gist.githubusercontent.com" &&
@@ -425,6 +435,16 @@ public class GitHubService : IDisposable
         uri.Host is "cdn.jsdelivr.net" or "fastly.jsdelivr.net" or "testingcf.jsdelivr.net" &&
         System.Text.RegularExpressions.Regex.IsMatch(uri.AbsolutePath,
             @"^/gh/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+/[^/].*$");
+
+    private static bool IsGitLabSource(Uri uri) =>
+        uri.Host == "gitlab.com" &&
+        System.Text.RegularExpressions.Regex.IsMatch(uri.AbsolutePath,
+            @"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/-/raw/[A-Za-z0-9_.-]+/[^/].*$");
+
+    private static bool IsCodebergSource(Uri uri) =>
+        uri.Host == "codeberg.org" &&
+        System.Text.RegularExpressions.Regex.IsMatch(uri.AbsolutePath,
+            @"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/raw/branch/[A-Za-z0-9_.-]+/[^/].*$");
 
     public static string RawUrl(string fullName, string path, string branch) =>
         $"https://raw.githubusercontent.com/{fullName}/{Uri.EscapeDataString(branch)}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}";

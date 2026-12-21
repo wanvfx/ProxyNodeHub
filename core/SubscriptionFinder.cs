@@ -298,6 +298,12 @@ public static partial class SubscriptionFinder
         if (github.ExternalSources.AllowJsDelivr)
             candidates.Add((new Regex(@"https://(?:cdn|fastly|testingcf)\.jsdelivr\.net/gh/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)@([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
                 RegexOptions.IgnoreCase), 4));
+        if (github.ExternalSources.AllowGitLab)
+            candidates.Add((new Regex(@"https://gitlab\.com/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/-/raw/([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
+                RegexOptions.IgnoreCase), 4));
+        if (github.ExternalSources.AllowCodeberg)
+            candidates.Add((new Regex(@"https://codeberg\.org/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/raw/branch/([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
+                RegexOptions.IgnoreCase), 5));
 
         var seen = new HashSet<string>();
         foreach (var candidate in candidates)

@@ -29,7 +29,8 @@ public static class DiscoveryApi
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { IncludeFields = true }), "application/json", "repositories.json");
             if (request.Format is not ("links" or "plain" or "base64")) throw new ArgumentException("不支持此导出格式。");
             var urls = SubscriptionUrls(repositories,
-                new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr));
+                new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr,
+                    state.Settings.EnableGitLab, state.Settings.EnableCodeberg));
             if (urls.Length == 0) return Results.Problem(statusCode: 422, title: "选中仓库没有可导出的有效订阅。");
             return request.Format == "links"
                 ? Results.File(Encoding.UTF8.GetBytes(string.Join('\n', urls) + "\n"), "text/plain; charset=utf-8", "subscriptions.txt")

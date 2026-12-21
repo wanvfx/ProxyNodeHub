@@ -30,6 +30,8 @@ public class AppSettings
     public bool InspectorOpen { get; set; }
     public bool EnableGist { get; set; }
     public bool EnableJsDelivr { get; set; }
+    public bool EnableGitLab { get; set; }
+    public bool EnableCodeberg { get; set; }
 
     /// <summary>内核可执行文件路径。空 = 用默认位置。</summary>
     public string KernelPath { get; set; } = "";

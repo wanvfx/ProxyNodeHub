@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace ProxyNodeHub;
@@ -105,9 +106,11 @@ public class AboutDialog : Form
             Location = new Point(64, 8),
             BackColor = Color.Transparent
         };
+        var informationalVersion = typeof(AboutDialog).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
         var versionValue = new Label
         {
-            Text = "v0.0.1_beta",
+            Text = "v" + informationalVersion.Split('+')[0],
             Font = Fonts.Mono9,
             ForeColor = Theme.Ink,
             AutoSize = true,

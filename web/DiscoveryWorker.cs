@@ -133,7 +133,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 var source = store.State;
                 var settings = source.Settings;
                 using var github = new GitHubService(connections.GetGitHubToken(), restrictPublicSources: true,
-                    externalSources: new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr));
+                    externalSources: new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr,
+                        settings.EnableGitLab, settings.EnableCodeberg));
                 await github.ConfigurePublicMirrorAsync(settings.DownloadMirror, active!.Token);
                 void Progress(int done, int total) { lock (gate) attempt = attempt with { Phase = "分析订阅", Completed = Math.Max(attempt.Completed, done), Total = total }; }
                 if (work.Repositories is { } selected)
@@ -316,7 +317,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, failed, github.FailedDownloads)
         { Health = health, SearchQueries = searchQueries, SearchPages = searchPages,
             SearchCandidates = searchCandidates, SearchRateLimitStops = rateLimitStops,
-            AllowGist = settings.EnableGist, AllowJsDelivr = settings.EnableJsDelivr };
+            AllowGist = settings.EnableGist, AllowJsDelivr = settings.EnableJsDelivr,
+            AllowGitLab = settings.EnableGitLab, AllowCodeberg = settings.EnableCodeberg };
     }
 
     public static async Task<(RepoInfo[] Repositories, int Failed, Dictionary<string, RepoHealth> Health)> AnalyzeRepositoriesAsync(GitHubService github,
@@ -340,7 +342,8 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 var complete = outcome.CommitsSucceeded && outcome.SubscriptionsSucceeded;
                 if (!complete) Interlocked.Increment(ref failed);
                 repo.Links = repo.Links.Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0 &&
-                    GitHubService.IsAllowedSubscription(l.Url, new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr))).ToList();
+                    GitHubService.IsAllowedSubscription(l.Url, new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr,
+                        settings.EnableGitLab, settings.EnableCodeberg))).ToList();
                 repo.TotalNodes = GitHubAnalyzer.BestNodeCount(repo);
                 var status = repo.Links.Count > 0 ? (complete ? "valid" : "unknown") : (complete ? "invalid" : "unknown");
                 var reason = status == "valid" ? "" : complete ? "未发现有效订阅" :

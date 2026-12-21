@@ -219,7 +219,8 @@ public sealed class SpeedTestRunner : IDisposable
         yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyEnableWebUi, true);
         if (!string.IsNullOrWhiteSpace(exportCountry))
         {
-            yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyFilter, SpeedTestConfig.CountryFilter(exportCountry));
+            yaml = SpeedTestConfig.SetStringList(yaml, SpeedTestConfig.KeyFilter,
+                [SpeedTestConfig.CountryFilter(exportCountry)]);
             yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyRenameNode, true);
         }
 

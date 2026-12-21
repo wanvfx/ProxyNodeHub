@@ -16,6 +16,14 @@ on:
         description: Timeout seconds
         required: true
         default: "900"
+      telegram:
+        description: Fetch explicit public Telegram channels
+        type: boolean
+        default: false
+      telegram_channels:
+        description: Comma-separated Telegram channel names
+        required: false
+        default: ""
   schedule:
     - cron: "17 2 * * *"
 
@@ -41,13 +49,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          dotnet run --project headless -c Release -- \
-            --state-dir "$RUNNER_TEMP/headless-state" \
+          args=(--state-dir "$RUNNER_TEMP/headless-state" \
             --output-dir "$RUNNER_TEMP/headless-output" \
             --repo-count "${{ inputs.repo_count || '10' }}" \
             --preset "${{ inputs.preset || 'default' }}" \
             --timeout "${{ inputs.timeout || '900' }}" \
-            --format json
+            --format json)
+          if [[ "${{ inputs.telegram }}" == "true" ]]; then
+            args+=(--telegram --telegram-channels "${{ inputs.telegram_channels }}")
+          fi
+          dotnet run --project headless -c Release -- "${args[@]}"
       - name: Upload controlled output
         if: always()
         uses: actions/upload-artifact@v4
@@ -57,6 +68,8 @@ jobs:
             ${{ runner.temp }}/headless-output/subscriptions.txt
             ${{ runner.temp }}/headless-output/result.json
             ${{ runner.temp }}/headless-output/run.json
+            ${{ runner.temp }}/headless-output/telegram-nodes.txt
+            ${{ runner.temp }}/headless-output/telegram-status.json
           if-no-files-found: warn
           retention-days: 7
           compression-level: 9

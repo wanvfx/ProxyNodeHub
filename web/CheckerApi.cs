@@ -27,7 +27,8 @@ public static class CheckerApi
         api.MapPost("/sources", (CheckerSourcesRequest request, SubsCheckClient checker, StateStore store, CancellationToken ct) =>
         {
             var state = store.State;
-            var options = new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr);
+            var options = new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr,
+                state.Settings.EnableGitLab, state.Settings.EnableCodeberg);
             var repos = (request.Current ? state.Current?.Repositories ?? [] : [])
                 .Concat(request.Favorites ? state.Favorites : []);
             var urls = repos.SelectMany(repo => repo.Links.Where(link => link.IsValid && link.IsAnalyzed && link.NodeCount > 0 &&
@@ -122,7 +123,7 @@ public sealed class SubsCheckClient(ConnectionStore connections) : IDisposable
         var update = await UpdateAsync(revision, config => config.Apply(
             new Dictionary<string, JsonElement>
             {
-                ["filter"] = JsonSerializer.SerializeToElement(filter),
+                ["filter"] = JsonSerializer.SerializeToElement(new[] { filter }),
                 ["rename-node"] = JsonSerializer.SerializeToElement(true)
             }), ct);
         if (update is not IStatusCodeHttpResult { StatusCode: 204 }) return update;

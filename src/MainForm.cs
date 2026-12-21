@@ -23,7 +23,8 @@ public class MainForm : Form
     private ModernButton _btnTestProxy = null!;
     private ModernButton _btnSearch = null!, _btnExport = null!, _btnInspector = null!, _btnFavorites = null!, _btnFeatureLib = null!, _btnSpeedTest = null!;
     private ModernButton _btnTabDetails = null!, _btnTabLog = null!, _btnEye = null!, _btnResetHistory = null!;
-    private CheckBox _chkAutoClean = null!, _chkGist = null!, _chkJsDelivr = null!;
+    private CheckBox _chkAutoClean = null!, _chkGist = null!, _chkJsDelivr = null!,
+        _chkGitLab = null!, _chkCodeberg = null!;
     private DataGridView _dgv = null!;
     // 流式刷新节流：分析阶段每个仓库完成都触发 RefreshGrid，100 个仓库就是
     // 100 次整表重建。这里把 120ms 内的多次刷新合并成一次。
@@ -300,6 +301,12 @@ public class MainForm : Form
         _chkJsDelivr = new CheckBox { Text = "jsDelivr", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
         _chkJsDelivr.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
         filterRow1.Controls.Add(_chkJsDelivr);
+        _chkGitLab = new CheckBox { Text = "GitLab", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
+        _chkGitLab.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
+        filterRow1.Controls.Add(_chkGitLab);
+        _chkCodeberg = new CheckBox { Text = "Codeberg", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
+        _chkCodeberg.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
+        filterRow1.Controls.Add(_chkCodeberg);
 
         // 保存天数
         filterRow1.Controls.Add(MakeLabel("保存天数"));
@@ -1510,6 +1517,8 @@ public class MainForm : Form
         _chkAutoClean.Checked = _settings.AutoClean;
         _chkGist.Checked = _settings.EnableGist;
         _chkJsDelivr.Checked = _settings.EnableJsDelivr;
+        _chkGitLab.Checked = _settings.EnableGitLab;
+        _chkCodeberg.Checked = _settings.EnableCodeberg;
         ApplyExternalSourcePolicy();
 
         // key 只来自 exe 同目录的 settings.json。不做环境变量 GITHUB_TOKEN 回退：
@@ -1548,6 +1557,8 @@ public class MainForm : Form
         _settings.AutoClean = _chkAutoClean.Checked;
         _settings.EnableGist = _chkGist.Checked;
         _settings.EnableJsDelivr = _chkJsDelivr.Checked;
+        _settings.EnableGitLab = _chkGitLab.Checked;
+        _settings.EnableCodeberg = _chkCodeberg.Checked;
         _settings.InspectorOpen = _inspectorOpen;
         _settings.SetToken(_txtToken.Text.Trim());
         if (WindowState == FormWindowState.Maximized)
@@ -1567,7 +1578,8 @@ public class MainForm : Form
     }
 
     private void ApplyExternalSourcePolicy() =>
-        _github.ConfigureExternalSources(new ExternalSourceOptions(_chkGist.Checked, _chkJsDelivr.Checked));
+        _github.ConfigureExternalSources(new ExternalSourceOptions(_chkGist.Checked, _chkJsDelivr.Checked,
+            _chkGitLab.Checked, _chkCodeberg.Checked));
 
     private void LoadCache()
     {

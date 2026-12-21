@@ -43,7 +43,8 @@ public static class Api
         {
             var state = store.State;
             var repos = favorites == true ? state.Favorites : state.Current?.Repositories ?? [];
-            var options = new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr);
+            var options = new ExternalSourceOptions(state.Settings.EnableGist, state.Settings.EnableJsDelivr,
+                state.Settings.EnableGitLab, state.Settings.EnableCodeberg);
             var urls = repos.SelectMany(r => r.Links).Where(l => l.IsValid && l.IsAnalyzed && l.NodeCount > 0 &&
                 GitHubService.IsAllowedSubscription(l.Url, options))
                 .Select(l => l.Url).Distinct(StringComparer.Ordinal).ToArray();

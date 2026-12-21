@@ -62,6 +62,20 @@ public static class DiscoveryChecks
             new DiscoverySnapshot(at, [externalRepo],
                 DiscoveryApi.SubscriptionUrls([externalRepo], new ExternalSourceOptions(AllowGist: true)))
             { AllowGist = true }.Validate();
+            var gitlabRepo = Repo("fixture/gitlab");
+            gitlabRepo.Links[0].Url = "https://gitlab.com/fixture/repo/-/raw/main/sub.txt";
+            Throws<InvalidDataException>(() => new DiscoverySnapshot(at, [gitlabRepo],
+                DiscoveryApi.SubscriptionUrls([gitlabRepo], new ExternalSourceOptions(AllowGitLab: true))).Validate());
+            new DiscoverySnapshot(at, [gitlabRepo],
+                DiscoveryApi.SubscriptionUrls([gitlabRepo], new ExternalSourceOptions(AllowGitLab: true)))
+            { AllowGitLab = true }.Validate();
+            var codebergRepo = Repo("fixture/codeberg");
+            codebergRepo.Links[0].Url = "https://codeberg.org/fixture/repo/raw/branch/main/sub.txt";
+            Throws<InvalidDataException>(() => new DiscoverySnapshot(at, [codebergRepo],
+                DiscoveryApi.SubscriptionUrls([codebergRepo], new ExternalSourceOptions(AllowCodeberg: true))).Validate());
+            new DiscoverySnapshot(at, [codebergRepo],
+                DiscoveryApi.SubscriptionUrls([codebergRepo], new ExternalSourceOptions(AllowCodeberg: true)))
+            { AllowCodeberg = true }.Validate();
             var shared = Repo("fixture/shared");
             var other = Repo("fixture/other");
             other.Links[0].Url = shared.Links[0].Url;

@@ -184,14 +184,23 @@ try
         "Blocked URLs never reach HTTP and supported external source remains allowed");
     const string gist = "https://gist.githubusercontent.com/fixture/abcdef123456/raw/main/sub.txt";
     const string jsdelivr = "https://cdn.jsdelivr.net/gh/fixture/repo@main/sub.txt";
-    Check(!GitHubService.IsAllowedSubscription(gist) && !GitHubService.IsAllowedSubscription(jsdelivr),
+    const string gitlab = "https://gitlab.com/fixture/repo/-/raw/main/sub.txt";
+    const string codeberg = "https://codeberg.org/fixture/repo/raw/branch/main/sub.txt";
+    Check(!GitHubService.IsAllowedSubscription(gist) && !GitHubService.IsAllowedSubscription(jsdelivr) &&
+        !GitHubService.IsAllowedSubscription(gitlab) && !GitHubService.IsAllowedSubscription(codeberg),
         "External sources are disabled by default");
     Check(GitHubService.IsAllowedSubscription(gist, new ExternalSourceOptions(AllowGist: true)) &&
-        GitHubService.IsAllowedSubscription(jsdelivr, new ExternalSourceOptions(AllowJsDelivr: true)),
+        GitHubService.IsAllowedSubscription(jsdelivr, new ExternalSourceOptions(AllowJsDelivr: true)) &&
+        GitHubService.IsAllowedSubscription(gitlab, new ExternalSourceOptions(AllowGitLab: true)) &&
+        GitHubService.IsAllowedSubscription(codeberg, new ExternalSourceOptions(AllowCodeberg: true)),
         "Explicit external source options allow precise raw paths");
     Check(!GitHubService.IsAllowedSubscription(gist + "?secret=x", new ExternalSourceOptions(AllowGist: true)) &&
         !GitHubService.IsAllowedSubscription("https://cdn.jsdelivr.net/gh/fixture/repo@main/../../private",
-            new ExternalSourceOptions(AllowJsDelivr: true)),
+            new ExternalSourceOptions(AllowJsDelivr: true)) &&
+        !GitHubService.IsAllowedSubscription("https://gitlab.com/fixture/repo/-/raw/main/../../private",
+            new ExternalSourceOptions(AllowGitLab: true)) &&
+        !GitHubService.IsAllowedSubscription("https://codeberg.org/fixture/repo/raw/branch/main/../../private",
+            new ExternalSourceOptions(AllowCodeberg: true)),
         "External source validation rejects query strings and traversal paths");
     var externalRequests = 0;
     using var external = new GitHubService(restrictPublicSources: true,
@@ -205,14 +214,27 @@ try
         }), externalSources: new ExternalSourceOptions(AllowGist: true));
     Check(await external.GetUrlAsync(gist) == null && externalRequests == 1,
         "External source redirects are never followed");
+    externalRequests = 0;
+    using var externalAll = new GitHubService(restrictPublicSources: true,
+        apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
+        rawHandler: new StubHandler((_, _) =>
+        {
+            externalRequests++;
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("http://127.0.0.1/private");
+            return Task.FromResult(response);
+        }), externalSources: new ExternalSourceOptions(true, true, true, true));
+    Check(await externalAll.GetUrlAsync(gitlab) == null && await externalAll.GetUrlAsync(codeberg) == null &&
+        externalRequests == 2, "GitLab and Codeberg redirects are never followed");
     using var readmeExternal = new GitHubService(restrictPublicSources: true,
         apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
         rawHandler: new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new StringContent(node) })), externalSources: new ExternalSourceOptions(true, true));
+        { Content = new StringContent(node) })), externalSources: new ExternalSourceOptions(true, true, true, true));
     var externalLinks = await SubscriptionFinder.ParseReadmeLinks(readmeExternal,
-        $"README with public nodes\n{gist}\n{jsdelivr}\n", default);
-    Check(externalLinks.Count == 2 && externalLinks.Any(l => l.Url == gist) && externalLinks.Any(l => l.Url == jsdelivr),
-        "README parsing discovers enabled Gist and jsDelivr sources");
+        $"README with public nodes\n{gist}\n{jsdelivr}\n{gitlab}\n{codeberg}\n", default);
+    Check(externalLinks.Count == 4 && externalLinks.Any(l => l.Url == gist) && externalLinks.Any(l => l.Url == jsdelivr) &&
+        externalLinks.Any(l => l.Url == gitlab) && externalLinks.Any(l => l.Url == codeberg),
+        "README parsing discovers all enabled external raw sources");
     var cacheHits = 0;
     using var cached = new GitHubService(restrictPublicSources: true,
         apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
@@ -343,6 +365,7 @@ await WorkflowChecks.RunAsync();
 await SingBoxChecks.RunAsync();
 await LazyCatChecks.RunAsync();
 await ReleaseChecks.RunAsync();
+await TelegramChecks.RunAsync();
 
 sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
 {

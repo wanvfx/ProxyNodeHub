@@ -18,8 +18,16 @@ internal static class Program
             CheckDiskFailure();
             CheckCountryFilter();
         CheckSpeedPanelState();
-        Check(!new AppSettings().EnableGist && !new AppSettings().EnableJsDelivr,
+        var defaults = new AppSettings();
+        Check(!defaults.EnableGist && !defaults.EnableJsDelivr && !defaults.EnableGitLab && !defaults.EnableCodeberg,
             "Desktop external sources are disabled by default");
+        using (var about = new AboutDialog())
+        {
+            var expected = "v" + typeof(AboutDialog).Assembly
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+            Check(Controls(about).OfType<Label>().Any(label => label.Text == expected),
+                "About dialog displays the current assembly version");
+        }
         Check(MainForm.SourceHealthRank("valid") > MainForm.SourceHealthRank("unknown") &&
             MainForm.SourceHealthRank("unknown") > MainForm.SourceHealthRank("invalid"),
             "Desktop source health sort order");
@@ -68,7 +76,7 @@ internal static class Program
         Check(session.Contains("filter: custom-filter"), "Default export country preserves the configured filter");
         await runner.PrepareAsync(["https://example.test/sub"], false, 0, "US");
         session = File.ReadAllText(SpeedTestConfig.SessionPath);
-        Check(session.Contains("filter: \"(^|[^A-Za-z])US([^A-Za-z]|$)\"") &&
+        Check(session.Contains("filter:\n  - \"(^|[^A-Za-z])US([^A-Za-z]|$)\"") &&
             session.Contains("rename-node: true"),
             "US export writes the country filter and enables geographic naming");
 
@@ -173,5 +181,14 @@ internal static class Program
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new Exception(message);
+    }
+
+    private static IEnumerable<Control> Controls(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            yield return child;
+            foreach (var nested in Controls(child)) yield return nested;
+        }
     }
 }

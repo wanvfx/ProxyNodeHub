@@ -27,7 +27,7 @@ public sealed class CheckerConfig
         new("alive-test-url", "测活地址", "url"),
         new("speed-test-url", "测速地址（空为关闭测速）", "url"),
         new("node-type", "协议筛选", "list"),
-        new("filter", "节点名称过滤正则（国家/地区等）", "string"),
+        new("filter", "节点名称过滤正则（国家/地区等）", "list"),
         new("node-prefix", "节点名前缀", "string"),
         new("media-check", "启用媒体检测", "boolean"),
         new("platforms", "媒体检测平台", "list"),

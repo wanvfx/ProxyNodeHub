@@ -48,7 +48,7 @@ public static class CheckerChecks
         var edited = new CheckerConfig(original).Apply(new Dictionary<string, JsonElement>()
         {
             ["concurrent"] = JsonSerializer.SerializeToElement(8),
-            ["filter"] = JsonSerializer.SerializeToElement(CheckerConfig.CountryFilter("US")),
+            ["filter"] = JsonSerializer.SerializeToElement(new[] { CheckerConfig.CountryFilter("US") }),
             ["platforms"] = JsonSerializer.SerializeToElement(new[] { "netflix", "youtube" }),
             ["node-prefix"] = JsonSerializer.SerializeToElement("中文 # node \"quoted\""),
         });
@@ -56,7 +56,7 @@ public static class CheckerChecks
             edited.Contains("unknown-future-key:\n  nested: {one: \"two\", values: [1, 2]}") &&
             edited.Contains("webdav-password: \"synthetic-storage-secret\""), "Editing preserves unknown nodes, comments and secrets byte for byte");
         Check(new CheckerConfig(edited).ReadSources("platforms").SequenceEqual(["netflix", "youtube"]), "Block sequences become valid flow sequences");
-        Check(edited.Contains("filter: \"(^|[^A-Za-z])US([^A-Za-z]|$)\"") &&
+        Check(edited.Contains("filter: [\"(^|[^A-Za-z])US([^A-Za-z]|$)\"]") &&
             edited.Contains("synthetic-storage-secret"), "Country filter is persisted without exposing or replacing secrets");
         await ThrowsAsync<ArgumentException>(() => Task.Run(() => CheckerConfig.CountryFilter("usa")));
         Check(new CheckerConfig("platforms:\nunknown: yes\n").Apply(Change("platforms", Array.Empty<string>())).Contains("platforms: []\nunknown: yes"),
@@ -172,8 +172,9 @@ public static class CheckerChecks
                 "A concurrent upstream edit is detected before POST");
             revision = await Revision();
             var countryResult = await checker.ApplyCountryFilterAsync("US", deadline.Token);
-            Check(countryResult is IStatusCodeHttpResult { StatusCode: 200 } && yamlContent.Contains("filter:") &&
-                yamlContent.Contains("US") && yamlContent.Contains("rename-node: true") &&
+            Check(countryResult is IStatusCodeHttpResult { StatusCode: 200 } &&
+                new CheckerConfig(yamlContent).ReadSources("filter").Single() == CheckerConfig.CountryFilter("US") &&
+                yamlContent.Contains("rename-node: true") &&
                 requests.Any(r => r == ("POST", "/api/trigger-check", key)),
                 "Country filter updates config and triggers a real checker run");
             revision = await Revision();

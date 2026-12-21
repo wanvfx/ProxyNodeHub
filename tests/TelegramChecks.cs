@@ -1,0 +1,49 @@
+using System.Net;
+using ProxyNodeHub;
+
+public static class TelegramChecks
+{
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+
+    public static async Task RunAsync()
+    {
+        const string html = """
+            <html><body>
+            vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#one
+            trojan://password@example.org:443#two
+            vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#duplicate
+            </body></html>
+            """;
+        var requests = 0;
+        using var client = new TelegramSourceClient(new StubHandler((_, _) =>
+        {
+            requests++;
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(html) };
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"fixture-v1\"");
+            return Task.FromResult(response);
+        }));
+        var first = await client.FetchAsync(["fixture_channel"], CancellationToken.None);
+        Check(first.Nodes.Count == 2 && first.Errors.Count == 0, "Telegram nodes are parsed and deduplicated");
+        var second = await client.FetchAsync(["fixture_channel"], CancellationToken.None);
+        Check(second.Nodes.Count == 2 && requests == 1, "Telegram cache avoids repeated channel requests");
+
+        using var redirect = new TelegramSourceClient(new StubHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri("http://127.0.0.1/private");
+            return Task.FromResult(response);
+        }));
+        var blocked = await redirect.FetchAsync(["fixture_channel"], CancellationToken.None);
+        Check(blocked.Nodes.Count == 0 && blocked.Errors.Count == 1, "Telegram redirects are not followed");
+
+        using var invalid = new TelegramSourceClient(new StubHandler((_, _) => throw new Exception("No request expected")));
+        var rejected = false;
+        try { await invalid.FetchAsync(["bad/channel"], CancellationToken.None); }
+        catch (ArgumentException) { rejected = true; }
+        Check(rejected, "Telegram channel names are validated before network access");
+        Console.WriteLine("Telegram connector checks passed.");
+    }
+}

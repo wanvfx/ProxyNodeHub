@@ -225,6 +225,7 @@ function startWorkspace() {
     searchHistoryDays: "search-history-days", downloadMirror: "download-mirror",
     autoRefresh: "auto-refresh", skipSearched: "skip-searched", skipFavorites: "skip-favorites",
     enableGist: "enable-gist", enableJsDelivr: "enable-jsdelivr",
+    enableGitLab: "enable-gitlab", enableCodeberg: "enable-codeberg",
   };
   const viewPreferenceKey = "proxynodehub.view.v1";
   const viewPreferenceNote = $("view-preferences-note").textContent;

@@ -7,7 +7,8 @@ public sealed record DiscoverySettings(int RefreshHours = 6, int RepoCount = 10,
     int InactiveDays = 7, bool AutoRefresh = true, int AnalysisConcurrency = 1,
     bool SkipSearched = false, bool SkipFavorites = false, int SearchHistoryDays = 1,
     int LogRetentionDays = 7, string DownloadMirror = "", bool ExtendedSearch = false,
-    string SearchPreset = "default", bool EnableGist = false, bool EnableJsDelivr = false)
+    string SearchPreset = "default", bool EnableGist = false, bool EnableJsDelivr = false,
+    bool EnableGitLab = false, bool EnableCodeberg = false)
 {
     public void Validate()
     {
@@ -32,11 +33,14 @@ public sealed record DiscoverySnapshot(DateTimeOffset GeneratedAt, RepoInfo[] Re
     public int SearchRateLimitStops { get; init; }
     public bool AllowGist { get; init; }
     public bool AllowJsDelivr { get; init; }
+    public bool AllowGitLab { get; init; }
+    public bool AllowCodeberg { get; init; }
 
     public void Validate()
     {
         if (GeneratedAt == default || Repositories is null || Subscriptions is not { Length: > 0 } ||
-            Subscriptions.Any(u => !GitHubService.IsAllowedSubscription(u, new ExternalSourceOptions(AllowGist, AllowJsDelivr))) ||
+            Subscriptions.Any(u => !GitHubService.IsAllowedSubscription(u,
+                new ExternalSourceOptions(AllowGist, AllowJsDelivr, AllowGitLab, AllowCodeberg))) ||
             Repositories.Any(r => r is null || string.IsNullOrWhiteSpace(r.FullName) || r.Links is null))
             throw new InvalidDataException("有效订阅快照为空或格式错误，拒绝覆盖。");
     }
@@ -172,7 +176,9 @@ public sealed class StateStore
                 {
                     Health = health ?? new(),
                     AllowGist = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsGistSubscription(l.Url)),
-                    AllowJsDelivr = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url))
+                    AllowJsDelivr = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url)),
+                    AllowGitLab = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsGitLabSubscription(l.Url)),
+                    AllowCodeberg = updated.SelectMany(r => r.Links).Any(l => GitHubService.IsCodebergSubscription(l.Url))
                 };
                 snapshot.Validate();
                 next = MergeSnapshot(state, snapshot);
@@ -219,7 +225,9 @@ public sealed class StateStore
                 Subscriptions = (source.Current?.Subscriptions ?? []).Where(u => !replacedUrls.Contains(u) || untouchedUrls.Contains(u))
                     .Concat(snapshot.Subscriptions).Distinct(StringComparer.Ordinal).ToArray(), Health = health,
                 AllowGist = snapshot.AllowGist || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGistSubscription(l.Url)),
-                AllowJsDelivr = snapshot.AllowJsDelivr || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url)) },
+                AllowJsDelivr = snapshot.AllowJsDelivr || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url)),
+                AllowGitLab = snapshot.AllowGitLab || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGitLabSubscription(l.Url)),
+                AllowCodeberg = snapshot.AllowCodeberg || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsCodebergSubscription(l.Url)) },
             Favorites = source.Favorites.Where(r => !invalid.Contains(r.FullName))
                 .Select(r => replacements.GetValueOrDefault(r.FullName) ?? r).ToArray()
         };

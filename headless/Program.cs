@@ -13,6 +13,8 @@ var outputDir = Path.GetFullPath(Arg("--output-dir", "output"));
 var timeoutSeconds = Math.Clamp(ArgInt("--timeout", 900), 30, 7200);
 var format = Arg("--format", "links").ToLowerInvariant();
 var recheck = Arg("--recheck", "");
+var telegramEnabled = args.Contains("--telegram");
+var telegramChannels = Arg("--telegram-channels", "");
 if (format is not ("links" or "json"))
 {
     Console.Error.WriteLine("--format 仅支持 links 或 json。");
@@ -28,7 +30,9 @@ var settings = new DiscoverySettings(
     ExtendedSearch: args.Contains("--extended") || Arg("--preset", "default") == "extended",
     SearchPreset: Arg("--preset", args.Contains("--extended") ? "extended" : "default"),
     EnableGist: args.Contains("--gist"),
-    EnableJsDelivr: args.Contains("--jsdelivr"));
+    EnableJsDelivr: args.Contains("--jsdelivr"),
+    EnableGitLab: args.Contains("--gitlab"),
+    EnableCodeberg: args.Contains("--codeberg"));
 
 Directory.CreateDirectory(stateDir);
 Directory.CreateDirectory(outputDir);
@@ -49,16 +53,34 @@ var ct = deadline.Token;
 var started = DateTimeOffset.UtcNow;
 DiscoverySnapshot? snapshot = null;
 string? error = null;
+var telegramNodes = 0;
+var telegramErrors = 0;
 
 try
 {
     var store = new StateStore(stateDir, settings);
     var features = new FeatureLibrary(stateDir);
     using var github = new GitHubService(Environment.GetEnvironmentVariable("GITHUB_TOKEN"), restrictPublicSources: true,
-        externalSources: new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr));
+        externalSources: new ExternalSourceOptions(settings.EnableGist, settings.EnableJsDelivr,
+            settings.EnableGitLab, settings.EnableCodeberg));
     await github.ConfigurePublicMirrorAsync(settings.DownloadMirror, ct);
     void Log(string message) => Console.WriteLine($"[{DateTimeOffset.UtcNow:HH:mm:ss}] {message}");
     void Progress(int done, int total) => Log($"分析进度 {done}/{total}");
+    if (telegramEnabled)
+    {
+        var channels = telegramChannels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        using var telegram = new TelegramSourceClient();
+        var result = await telegram.FetchAsync(channels, ct);
+        telegramNodes = result.Nodes.Count;
+        telegramErrors = result.Errors.Count;
+        AtomicFile.Write(Path.Combine(outputDir, "telegram-nodes.txt"), string.Join('\n', result.Nodes) + "\n");
+        AtomicFile.Write(Path.Combine(outputDir, "telegram-status.json"), JsonSerializer.Serialize(new
+        {
+            nodes = result.Nodes.Count,
+            errors = result.Errors
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        Log($"Telegram 频道节点: {telegramNodes} 个，失败频道: {telegramErrors} 个。");
+    }
     if (recheck.Length > 0)
     {
         var names = recheck.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -104,6 +126,8 @@ var status = new
     subscriptions = snapshot?.Subscriptions.Length ?? 0,
     format,
     rechecked = recheck.Length > 0,
+    telegramNodes,
+    telegramErrors,
     error
 };
 AtomicFile.Write(Path.Combine(outputDir, "run.json"), JsonSerializer.Serialize(status, new JsonSerializerOptions { WriteIndented = true }));
@@ -141,6 +165,10 @@ static void PrintUsage()
           --preset NAME           default|extended|protocol|region (default: default)
           --gist                  Allow precise public Gist raw sources
           --jsdelivr              Allow precise public jsDelivr GH sources
+          --gitlab                Allow precise public GitLab raw sources
+          --codeberg              Allow precise public Codeberg raw sources
+          --telegram              Fetch explicit public Telegram channels
+          --telegram-channels NAMES  Comma-separated channel names
           --recheck NAMES         Comma-separated owner/repo names to recheck
           --format links|json     Output format (default: links)
           --help                  Show this help
@@ -148,6 +176,8 @@ static void PrintUsage()
         Outputs:
           subscriptions.txt       Public source URL list
           result.json             Full snapshot when --format json
+          telegram-nodes.txt     Controlled Telegram node output when enabled
+          telegram-status.json   Telegram channel status when enabled
           run.json                 Run status and counts
         """);
 }
