@@ -54,6 +54,7 @@ public sealed class SpeedTestPanel : UserControl
         _btnKernel = null!, _btnWebUi = null!, _btnCopySub = null!;
     private Label _lblState = null!, _lblNums = null!;
     private Panel _bar = null!;
+    private ComboBox _cmbExportCountry = null!;
 
     /// <summary>订阅来源。选择与「并入历史 N 回」都在弹窗里设定。</summary>
     [Flags]
@@ -174,6 +175,21 @@ public sealed class SpeedTestPanel : UserControl
 
         _btnCopySub = Btn("⧉ 复制订阅", (s, e) => CopySubscription());
         row.Controls.Add(_btnCopySub);
+
+        row.Controls.Add(new Label
+        {
+            Text = "导出地区", AutoSize = true, ForeColor = Theme.InkMid,
+            Margin = new Padding(4, 7, 4, 0), BackColor = Theme.PaperHi
+        });
+        _cmbExportCountry = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList, Width = 96,
+            Height = UiMetrics.ButtonHeight, Margin = new Padding(0, 1, UiMetrics.SpaceSm, 0),
+            BackColor = Theme.PaperDeep, ForeColor = Theme.Ink
+        };
+        _cmbExportCountry.Items.AddRange(new object[] { "沿用配置", "美国 US", "香港 HK", "日本 JP", "新加坡 SG", "台湾 TW" });
+        _cmbExportCountry.SelectedIndex = 0;
+        row.Controls.Add(_cmbExportCountry);
 
         host.Controls.Add(row);
 
@@ -357,7 +373,9 @@ public sealed class SpeedTestPanel : UserControl
         {
             // 顺序很重要：先准备好 session.yaml（含端口、订阅、历史），
             // 再启动内核 —— 内核启动那一刻就读这个文件。
-            await _runner.PrepareAsync(urls, _withHistory, _keepRounds);
+            var exportCountry = _cmbExportCountry.SelectedItem is string exportLabel && _cmbExportCountry.SelectedIndex > 0
+                ? exportLabel.Split(' ')[^1] : "";
+            await _runner.PrepareAsync(urls, _withHistory, _keepRounds, exportCountry);
             await _runner.StartAsync(l => LogLine(l, Theme.InkMid), ct);
 
             SetState("● 触发检测", Theme.Stamp);

@@ -305,6 +305,15 @@ try
     Check(DiscoveryEngine.SearchPageLimit("default") == 1 &&
         DiscoveryEngine.SearchPageLimit("extended") == 2,
         "Only the extended preset permits a controlled second page");
+    var priorityRepos = new[]
+    {
+        new GitHubRepo { FullName = "fixture/docs", Description = "documentation tutorial", Stars = 0, PushedAt = DateTime.UtcNow.ToString("O") },
+        new GitHubRepo { FullName = "fixture/nodes", Description = "vless proxy subscription nodes", Stars = 10, PushedAt = DateTime.UtcNow.ToString("O") },
+        new GitHubRepo { FullName = "fixture/awesome-list", Description = "awesome list", Stars = 100, PushedAt = DateTime.UtcNow.ToString("O") }
+    };
+    Check(DiscoveryEngine.SelectCandidates(priorityRepos, 1).Single().FullName == "fixture/nodes" &&
+        DiscoveryEngine.SelectCandidates(priorityRepos, 3).Count == 3,
+        "Candidate prefilter prioritizes node repositories without excluding long-tail sources");
 
     using var cancelled = new CancellationTokenSource();
     using var cancelling = new GitHubService(restrictPublicSources: true,

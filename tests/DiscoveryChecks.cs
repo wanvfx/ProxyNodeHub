@@ -191,6 +191,7 @@ public static class DiscoveryChecks
             await CheckSourceHealthAsync(Path.Combine(root, "source-health"));
             await CheckRateLimitAsync(Path.Combine(root, "rate-limit"));
             await CheckPaginationAsync(Path.Combine(root, "pagination"));
+            await CheckCandidateFallbackAsync(Path.Combine(root, "candidate-fallback"));
             await CheckMirrorsAsync();
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -418,6 +419,57 @@ public static class DiscoveryChecks
         Check(snapshot.SearchQueries == 3 && snapshot.SearchPages == 2 && snapshot.SearchCandidates == 101 &&
             snapshot.SearchRateLimitStops == 1 && searchCalls == 3,
             $"Extended discovery reads a controlled second page and opens the circuit on 403 (queries={snapshot.SearchQueries}, pages={snapshot.SearchPages}, candidates={snapshot.SearchCandidates}, stops={snapshot.SearchRateLimitStops}, calls={searchCalls})");
+    }
+
+    private static async Task CheckCandidateFallbackAsync(string directory)
+    {
+        const string nodes = "vless://11111111-1111-1111-1111-111111111111@example.test:443?security=tls#synthetic";
+        var searchCalls = 0;
+        object Items() => new
+        {
+            items = new[]
+            {
+                new { full_name = "fixture/inline-only", description = "vless proxy subscription nodes", stargazers_count = 100,
+                    forks_count = 0, fork = false, pushed_at = DateTime.UtcNow.ToString("O"), created_at = DateTime.UtcNow.AddDays(-30).ToString("O"), default_branch = "main" },
+                new { full_name = "fixture/valid", description = "misc", stargazers_count = 1,
+                    forks_count = 0, fork = false, pushed_at = DateTime.UtcNow.ToString("O"), created_at = DateTime.UtcNow.AddDays(-30).ToString("O"), default_branch = "main" }
+            }
+        };
+        using var github = new GitHubService("synthetic-token", true,
+            new Handler((request, _) =>
+            {
+                if (request.RequestUri!.AbsolutePath.StartsWith("/search/repositories", StringComparison.Ordinal))
+                {
+                    if (Interlocked.Increment(ref searchCalls) == 1)
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(JsonSerializer.Serialize(Items())) });
+                    var limited = new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    limited.Headers.Add("X-RateLimit-Remaining", "0");
+                    return Task.FromResult(limited);
+                }
+                if (request.RequestUri.AbsolutePath.EndsWith("/commits", StringComparison.Ordinal))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"tree\":[]}") });
+            }),
+            new Handler((request, _) =>
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                if (url.Contains("fixture/inline-only", StringComparison.Ordinal) && url.EndsWith("README.md", StringComparison.Ordinal))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("README inline nodes\nvless://11111111-1111-1111-1111-111111111111@inline.example:443#inline\n") });
+                if (url.Contains("fixture/valid", StringComparison.Ordinal) && url.EndsWith("/sub", StringComparison.Ordinal))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(nodes) });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }));
+        var features = new FeatureLibrary(directory);
+        features.Save(new RepoFeature { FullName = "fixture/valid", KnownSubPaths = ["sub"] });
+        var snapshot = await DiscoveryWorker.DiscoverAsync(github,
+            new(AutoRefresh: false, RepoCount: 1, SearchPreset: "protocol"), features,
+            _ => { }, (_, _) => { }, CancellationToken.None);
+        Check(snapshot.Repositories.Length == 1 && snapshot.Repositories[0].FullName == "fixture/valid",
+            "Candidate fallback analyzes the next batch when the prioritized repository has no exportable subscription");
+        Check(snapshot.Health["fixture/inline-only"].Status == "invalid" && snapshot.Health["fixture/valid"].Status == "valid",
+            "Fallback preserves health observations from both candidate batches");
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

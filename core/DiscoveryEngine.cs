@@ -28,6 +28,12 @@ public static class DiscoveryEngine
 
     public static int SearchPageLimit(string preset) => preset == "extended" ? 2 : 1;
 
+    public static List<GitHubRepo> SelectCandidates(IEnumerable<GitHubRepo> repositories, int count) =>
+        repositories.OrderByDescending(GitHubAnalyzer.CandidatePriority)
+            .ThenByDescending(r => r.Stars)
+            .ThenBy(r => r.FullName, StringComparer.Ordinal)
+            .Take(count).ToList();
+
     public static async Task<AnalysisResult> AnalyzeAsync(GitHubService github, RepoInfo repo, CancellationToken ct,
         Action<string>? log = null, FeatureLibrary? library = null)
     {

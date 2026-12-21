@@ -40,6 +40,25 @@ public static class GitHubAnalyzer
         => DateTime.TryParse(r.PushedAt, null, GitHubDateStyles, out var pushed)
            && Math.Max(0, (DateTime.UtcNow - pushed).Days) > 60;
 
+    public static int CandidatePriority(GitHubRepo repo)
+    {
+        var text = $"{repo.FullName} {repo.Description}".ToLowerInvariant();
+        var score = 0;
+        foreach (var keyword in new[] { "proxy", "node", "v2ray", "vless", "vmess", "trojan", "clash", "mihomo",
+                     "sing-box", "singbox", "subscription", "节点", "订阅", "机场" })
+            if (text.Contains(keyword, StringComparison.Ordinal)) score += 12;
+        foreach (var keyword in new[] { "awesome", "tutorial", "course", "documentation", "gui", "client", "bot", "工具", "教程" })
+            if (text.Contains(keyword, StringComparison.Ordinal)) score -= 8;
+        score += Math.Min(20, (int)Math.Log10(Math.Max(0, repo.Stars) + 1) * 4);
+        if (DateTime.TryParse(repo.PushedAt, null, GitHubDateStyles, out var pushed))
+        {
+            var days = Math.Max(0, (DateTime.UtcNow - pushed).Days);
+            if (days <= 1) score += 10;
+            else if (days <= 7) score += 5;
+        }
+        return score;
+    }
+
     public static int BestNodeCount(RepoInfo r)
     {
         var counts = r.Links.Where(l => l.IsAnalyzed && l.IsValid && l.NodeCount > 0).Select(l => l.NodeCount);

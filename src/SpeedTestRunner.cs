@@ -207,7 +207,7 @@ public sealed class SpeedTestRunner : IDisposable
     /// 生成 session.yaml = 用户的 config.yaml 原样 + 必须托管的 4 个键。
     /// 其余键完全继承，包括我们不知道的内核新键。
     /// </summary>
-    public string BuildSessionYaml(List<string> subUrls, bool withHistory, int keepRounds)
+    public string BuildSessionYaml(List<string> subUrls, bool withHistory, int keepRounds, string exportCountry = "")
     {
         var yaml = SpeedTestConfig.ReadConfig();
         if (string.IsNullOrWhiteSpace(yaml)) yaml = "concurrent: 20\n";
@@ -217,6 +217,11 @@ public sealed class SpeedTestRunner : IDisposable
         yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyListenPort, $"127.0.0.1:{Port}");
         yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyApiKey, ApiKey);
         yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyEnableWebUi, true);
+        if (!string.IsNullOrWhiteSpace(exportCountry))
+        {
+            yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyFilter, SpeedTestConfig.CountryFilter(exportCountry));
+            yaml = SpeedTestConfig.SetScalar(yaml, SpeedTestConfig.KeyRenameNode, true);
+        }
 
         var urls = new List<string>(subUrls);
         if (withHistory)
@@ -247,10 +252,10 @@ public sealed class SpeedTestRunner : IDisposable
     /// 且 -f 指定的是启动那一刻读取的文件。先启动后写配置会导致
     /// 内核监听旧端口而探测打新端口，直接超时。
     /// </summary>
-    public async Task PrepareAsync(List<string> subUrls, bool withHistory, int keepRounds)
+    public async Task PrepareAsync(List<string> subUrls, bool withHistory, int keepRounds, string exportCountry = "")
     {
         AllocateOnly();
-        var yaml = BuildSessionYaml(subUrls, withHistory, keepRounds);
+        var yaml = BuildSessionYaml(subUrls, withHistory, keepRounds, exportCountry);
         WriteSessionYaml(yaml);
         await Task.CompletedTask;
     }
@@ -591,4 +596,3 @@ public sealed class SpeedTestRunner : IDisposable
         _proc?.Dispose();
     }
 }
-

@@ -23,7 +23,7 @@ public class MainForm : Form
     private ModernButton _btnTestProxy = null!;
     private ModernButton _btnSearch = null!, _btnExport = null!, _btnInspector = null!, _btnFavorites = null!, _btnFeatureLib = null!, _btnSpeedTest = null!;
     private ModernButton _btnTabDetails = null!, _btnTabLog = null!, _btnEye = null!, _btnResetHistory = null!;
-    private CheckBox _chkAutoClean = null!;
+    private CheckBox _chkAutoClean = null!, _chkGist = null!, _chkJsDelivr = null!;
     private DataGridView _dgv = null!;
     // 流式刷新节流：分析阶段每个仓库完成都触发 RefreshGrid，100 个仓库就是
     // 100 次整表重建。这里把 120ms 内的多次刷新合并成一次。
@@ -293,6 +293,13 @@ public class MainForm : Form
         _chkAutoClean = new CheckBox { Text = "清理", Checked = true, AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
         _chkAutoClean.CheckedChanged += (s, e) => ApplyFilters();
         filterRow1.Controls.Add(_chkAutoClean);
+
+        _chkGist = new CheckBox { Text = "Gist", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
+        _chkGist.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
+        filterRow1.Controls.Add(_chkGist);
+        _chkJsDelivr = new CheckBox { Text = "jsDelivr", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
+        _chkJsDelivr.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
+        filterRow1.Controls.Add(_chkJsDelivr);
 
         // 保存天数
         filterRow1.Controls.Add(MakeLabel("保存天数"));
@@ -1501,6 +1508,9 @@ public class MainForm : Form
         _numActiveDays.Value = Clamp(_settings.MinActiveDays, 0, 3650);
         _numInactiveDays.Value = Clamp(_settings.InactiveDays, 3, 30);
         _chkAutoClean.Checked = _settings.AutoClean;
+        _chkGist.Checked = _settings.EnableGist;
+        _chkJsDelivr.Checked = _settings.EnableJsDelivr;
+        ApplyExternalSourcePolicy();
 
         // key 只来自 exe 同目录的 settings.json。不做环境变量 GITHUB_TOKEN 回退：
         // 否则有该环境变量的机器上"初次打开"key 就不是空的了，而且关闭时会
@@ -1536,6 +1546,8 @@ public class MainForm : Form
         _settings.MinActiveDays = (int)_numActiveDays.Value;
         _settings.InactiveDays = (int)_numInactiveDays.Value;
         _settings.AutoClean = _chkAutoClean.Checked;
+        _settings.EnableGist = _chkGist.Checked;
+        _settings.EnableJsDelivr = _chkJsDelivr.Checked;
         _settings.InspectorOpen = _inspectorOpen;
         _settings.SetToken(_txtToken.Text.Trim());
         if (WindowState == FormWindowState.Maximized)
@@ -1553,6 +1565,9 @@ public class MainForm : Form
         }
         _settings.Save();
     }
+
+    private void ApplyExternalSourcePolicy() =>
+        _github.ConfigureExternalSources(new ExternalSourceOptions(_chkGist.Checked, _chkJsDelivr.Checked));
 
     private void LoadCache()
     {

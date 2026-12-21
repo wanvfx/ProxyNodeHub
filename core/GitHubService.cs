@@ -143,7 +143,9 @@ public class GitHubService : IDisposable
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         }) { Timeout = TimeSpan.FromSeconds(timeout), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
 
-    public ExternalSourceOptions ExternalSources { get; }
+    public ExternalSourceOptions ExternalSources { get; private set; }
+
+    public void ConfigureExternalSources(ExternalSourceOptions options) => ExternalSources = options;
 
     public void Dispose() { _httpApi.Dispose(); _httpRaw.Dispose(); _httpExternal.Dispose(); }
 

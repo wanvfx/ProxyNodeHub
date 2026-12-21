@@ -31,6 +31,8 @@ public static class SpeedTestConfig
     public const string KeyListenPort = "listen-port";
     public const string KeyApiKey = "api-key";
     public const string KeyEnableWebUi = "enable-web-ui";
+    public const string KeyFilter = "filter";
+    public const string KeyRenameNode = "rename-node";
 
     public static string RootDir
     {
@@ -75,6 +77,13 @@ public static class SpeedTestConfig
 
     /// <summary>内核所在目录（配置/输出/历史都相对它，不随自定义位置漂移）。</summary>
     public static string KernelDirDefault => RootDir;
+
+    public static string CountryFilter(string country)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(country ?? "", "^[A-Z]{2}$"))
+            throw new ArgumentException("国家/地区需为两位大写字母代码。");
+        return $"(^|[^A-Za-z]){country}([^A-Za-z]|$)";
+    }
 
     public static void EnsureDirs()
     {

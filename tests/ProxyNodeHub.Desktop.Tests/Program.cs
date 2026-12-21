@@ -18,6 +18,8 @@ internal static class Program
             CheckDiskFailure();
             CheckCountryFilter();
         CheckSpeedPanelState();
+        Check(!new AppSettings().EnableGist && !new AppSettings().EnableJsDelivr,
+            "Desktop external sources are disabled by default");
         Check(MainForm.SourceHealthRank("valid") > MainForm.SourceHealthRank("unknown") &&
             MainForm.SourceHealthRank("unknown") > MainForm.SourceHealthRank("invalid"),
             "Desktop source health sort order");
@@ -55,7 +57,7 @@ internal static class Program
     private static async Task CheckRunnerSessionAndHistory()
     {
         SpeedTestConfig.EnsureDirs();
-        SpeedTestConfig.WriteConfig("concurrent: 20\nunknown-future-key: keep-me\n");
+        SpeedTestConfig.WriteConfig("concurrent: 20\nunknown-future-key: keep-me\nfilter: custom-filter\n");
         using var runner = new SpeedTestRunner();
         await runner.PrepareAsync(["https://example.test/sub"], false, 0);
         var session = File.ReadAllText(SpeedTestConfig.SessionPath);
@@ -63,6 +65,12 @@ internal static class Program
             "Session binds loopback and uses the generated API key");
         Check(session.Contains("https://example.test/sub") && session.Contains("unknown-future-key: keep-me"),
             "Session preserves user configuration and sources");
+        Check(session.Contains("filter: custom-filter"), "Default export country preserves the configured filter");
+        await runner.PrepareAsync(["https://example.test/sub"], false, 0, "US");
+        session = File.ReadAllText(SpeedTestConfig.SessionPath);
+        Check(session.Contains("filter: \"(^|[^A-Za-z])US([^A-Za-z]|$)\"") &&
+            session.Contains("rename-node: true"),
+            "US export writes the country filter and enables geographic naming");
 
         runner.SaveRound(new SpeedTestSnapshot
         {

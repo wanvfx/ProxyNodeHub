@@ -292,15 +292,29 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             ? "排除已分析或已收藏仓库后没有新来源；可重置搜索记忆或执行普通刷新。保留上次结果。"
             : "没有发现仓库，请检查网络或 GitHub API 限额；保留上次结果。");
 
-        var candidates = found.Values.Take(settings.RepoCount).Select(GitHubAnalyzer.ToRepoInfo).ToArray();
+        var orderedCandidates = DiscoveryEngine.SelectCandidates(found.Values, found.Count)
+            .Select(GitHubAnalyzer.ToRepoInfo).ToArray();
+        var candidates = orderedCandidates.Take(settings.RepoCount).ToArray();
         var result = await AnalyzeRepositoriesAsync(github, candidates, settings, features, log, progress, ct, analyzed: analyzed);
-        ct.ThrowIfCancellationRequested();
         var repos = result.Repositories;
+        var failed = result.Failed;
+        var health = result.Health;
+        var fallbackLimit = Math.Min(orderedCandidates.Length, Math.Max(candidates.Length * 3, 10));
+        for (var offset = candidates.Length; repos.Length == 0 && offset < fallbackLimit; offset += candidates.Length)
+        {
+            var fallback = orderedCandidates.Skip(offset).Take(candidates.Length).ToArray();
+            log($"首批候选未形成有效订阅，继续分析下一批 {fallback.Length} 个仓库。");
+            var next = await AnalyzeRepositoriesAsync(github, fallback, settings, features, log, progress, ct, analyzed: analyzed);
+            repos = next.Repositories;
+            failed += next.Failed;
+            foreach (var entry in next.Health) health[entry.Key] = entry.Value;
+        }
+        ct.ThrowIfCancellationRequested();
         var urls = repos.SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
             .Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length == 0) throw new InvalidDataException("本轮没有验证通过的订阅，保留上次有效结果。");
-        return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, result.Failed, github.FailedDownloads)
-        { Health = result.Health, SearchQueries = searchQueries, SearchPages = searchPages,
+        return new(DateTimeOffset.UtcNow, repos, urls, failedSearches, failed, github.FailedDownloads)
+        { Health = health, SearchQueries = searchQueries, SearchPages = searchPages,
             SearchCandidates = searchCandidates, SearchRateLimitStops = rateLimitStops,
             AllowGist = settings.EnableGist, AllowJsDelivr = settings.EnableJsDelivr };
     }
