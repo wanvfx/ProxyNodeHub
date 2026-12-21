@@ -48,7 +48,7 @@ ProxyNodeHub 用于发现 GitHub 上活跃的免费节点仓库：分析活跃�
 
 ## 快速开始
 
-1. 从 [Releases](../../releases) 获取构建包——无任何前置依赖请选 `ProxyNodeHub_v1.1.1_self-contained.zip`。
+1. 从 [Releases](../../releases) 获取构建包——无任何前置依赖请选 `ProxyNodeHub_v1.1.2_self-contained.zip`。
 2. 解压到任意目录，运行 `ProxyNodeHub.exe`。
 3. 按 **F5**（或点击「搜索并分析」）开始搜索与分析。
 
