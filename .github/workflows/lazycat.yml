@@ -36,10 +36,10 @@ jobs:
         run: |
           set -euo pipefail
           expected="v${GITHUB_REF_NAME#v}"
-          deadline=$((SECONDS + 1800))
+          deadline=$((SECONDS + 1200))
           until docker buildx imagetools inspect "${IMAGE}:${expected}" >/dev/null 2>&1; do
             if (( SECONDS >= deadline )); then
-              echo "::error::Image ${IMAGE}:${expected} was not published within 30 minutes."
+              echo "::error::Image ${IMAGE}:${expected} was not published within 20 minutes."
               echo "The image build must finish before the LazyCat package can reference it."
               exit 1
             fi
