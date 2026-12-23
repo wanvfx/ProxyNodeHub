@@ -28,6 +28,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Wait for released image tag
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          IMAGE: docker.io/zoyayaya/proxynodehub
+        run: |
+          set -euo pipefail
+          expected="v${GITHUB_REF_NAME#v}"
+          deadline=$((SECONDS + 1800))
+          until docker buildx imagetools inspect "${IMAGE}:${expected}" >/dev/null 2>&1; do
+            if (( SECONDS >= deadline )); then
+              echo "::error::Image ${IMAGE}:${expected} was not published within 30 minutes."
+              echo "The image build must finish before the LazyCat package can reference it."
+              exit 1
+            fi
+            echo "Waiting for ${IMAGE}:${expected} ..."
+            sleep 30
+          done
+          echo "Image ${IMAGE}:${expected} is available."
       - name: Check digest and build updated LPK
         id: check
         uses: ca-x/lazycat-github-action@v1

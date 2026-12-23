@@ -70,6 +70,10 @@ public static class LazyCatChecks
             workflowText.Contains("tags:", StringComparison.Ordinal) &&
             workflowText.Contains("schedule:", StringComparison.Ordinal),
             "LazyCat publishes from the maintained action on version tags and daily fallback");
+        Check(workflowText.Contains("imagetools inspect", StringComparison.Ordinal) &&
+            workflowText.Contains("SECONDS + 1800", StringComparison.Ordinal) &&
+            workflowText.Contains("GITHUB_REF_NAME", StringComparison.Ordinal),
+            "LazyCat waits for the released image tag instead of racing the image build");
         Console.WriteLine("LazyCat package and version-sync release checks passed.");
         return Task.CompletedTask;
     }
