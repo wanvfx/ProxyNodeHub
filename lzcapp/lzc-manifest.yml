@@ -4,8 +4,8 @@ application:
     - /=http://127.0.0.1:8080
 services:
   app:
-    # upstream: docker.io/zoyayaya/proxynodehub:v1.1.3
-    image: docker.io/zoyayaya/proxynodehub:v1.1.3
+    # upstream: docker.io/zoyayaya/proxynodehub:v1.1.4
+    image: docker.io/zoyayaya/proxynodehub:v1.1.4
     user: "1654:1654"
     environment:
       DATA_DIR: /data
