@@ -74,6 +74,8 @@ public static class LazyCatChecks
             workflowText.Contains("SECONDS + 1200", StringComparison.Ordinal) &&
             workflowText.Contains("GITHUB_REF_NAME", StringComparison.Ordinal),
             "LazyCat waits for the released image tag instead of racing the image build");
+        Check(workflowText.Contains("github.event_name == 'push' && 'build' || 'check'", StringComparison.Ordinal),
+            "LazyCat uses build on tag events because check rejects tag and release events");
         Console.WriteLine("LazyCat package and version-sync release checks passed.");
         return Task.CompletedTask;
     }

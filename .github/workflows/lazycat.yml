@@ -51,7 +51,7 @@ jobs:
         id: check
         uses: ca-x/lazycat-github-action@v1
         with:
-          operation: check
+          operation: ${{ github.event_name == 'push' && 'build' || 'check' }}
           config: .github/lazycat-action.yml
       - name: Commit managed LazyCat update
         if: steps.check.outputs.changed == 'true'
@@ -63,7 +63,7 @@ jobs:
           git push origin HEAD:main
       - name: Build LPK for manual validation
         id: build
-        if: inputs.force_build && steps.check.outputs.changed != 'true'
+        if: inputs.force_build && github.event_name != 'push' && steps.check.outputs.changed != 'true'
         uses: ca-x/lazycat-github-action@v1
         with:
           operation: build
