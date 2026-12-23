@@ -20,6 +20,10 @@ public static class ReleaseChecks
         if (!text.Contains("workflow_dispatch:", StringComparison.Ordinal) ||
             !text.Contains("github.event_name == 'push' || inputs.publish", StringComparison.Ordinal))
             throw new Exception("Release workflow must support non-publishing manual validation.");
+        if (!text.Contains("StartsWith('v')", StringComparison.Ordinal) ||
+            !text.Contains("\"ProxyNodeHub $tag\"", StringComparison.Ordinal) ||
+            !text.Contains("gh release edit", StringComparison.Ordinal))
+            throw new Exception("Release workflow must enforce v-prefixed tags and the Project Version title shape.");
         Console.WriteLine("Release SBOM and provenance checks passed.");
         return Task.CompletedTask;
     }

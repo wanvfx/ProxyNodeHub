@@ -80,10 +80,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
+          if (-not $tag.StartsWith('v')) { throw "Release tag must start with v: $tag" }
+          $title = "ProxyNodeHub $tag"
+          $notes = @(
+            '## ProxyNodeHub',
+            '',
+            '### 资产',
+            '- `ProxyNodeHub_<version>_self-contained.zip` — 免安装，无需 .NET 运行时',
+            '- `ProxyNodeHub_<version>_framework-dependent.zip` — 需 .NET 10 Desktop Runtime',
+            '- `sbom-*.spdx.json` — SPDX 软件物料清单',
+            '- `SHA256SUMS.txt` — 资产校验和',
+            '',
+            '### 校验',
+            '```',
+            'Get-FileHash <file> -Algorithm SHA256',
+            '```'
+          ) -join "`n"
           $existing = gh release view $tag --json name 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --verify-tag --title "ProxyNodeHub $tag" --generate-notes
+            gh release create $tag --verify-tag --title $title --notes $notes
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release edit $tag --title $title --notes $notes
           }
           gh release upload $tag Releases/*.zip Releases/SHA256SUMS.txt sbom-self-contained.spdx.json sbom-framework-dependent.spdx.json --clobber
       - name: Upload release artifacts

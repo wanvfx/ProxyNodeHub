@@ -63,7 +63,7 @@ jobs:
           $target = git rev-parse HEAD
           $existing = gh release view $tag --json name 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --target $target --title "ProxyNodeHub LazyCat v$version" --notes "LazyCat LPK v$version. SHA256: $sha"
+            gh release create $tag --target $target --title "ProxyNodeHub LazyCat $version" --notes "LazyCat LPK $version. SHA256: $sha"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           gh release upload $tag $lpk --clobber
