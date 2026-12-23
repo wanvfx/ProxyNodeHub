@@ -11,16 +11,15 @@ update:
   version_source:
     type: image
     image: app
-    bump: patch
 
 images:
   - id: app
     target: service
     service: app
     source: docker.io/zoyayaya/proxynodehub
-    channel: custom
-    sort: created
-    tag_regex: '^latest$'
+    channel: stable
+    sort: semver
+    tag_regex: '^v?\d+\.\d+\.\d+$'
     delivery:
       mode: direct
 

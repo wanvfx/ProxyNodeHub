@@ -1,6 +1,9 @@
-name: LazyCat independent release
+name: LazyCat release
 
 on:
+  push:
+    tags:
+      - "v*"
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
@@ -14,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: lazycat-independent-release
+  group: lazycat-release
   cancel-in-progress: false
 
 jobs:
@@ -55,8 +58,12 @@ jobs:
           $version = "${{ steps.check.outputs.version }}"
           $lpk = "${{ steps.check.outputs.lpk-path || steps.build.outputs.lpk-path }}"
           $sha = "${{ steps.check.outputs.sha256 || steps.build.outputs.sha256 }}"
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            Write-Output "No LPK build required; upstream image tag is unchanged."
+            exit 0
+          }
           if ([string]::IsNullOrWhiteSpace($lpk)) {
-            Write-Output "No LPK build required; digest is unchanged."
+            Write-Output "No LPK build required; upstream image tag is unchanged."
             exit 0
           }
           $tag = "lazycat-v$version"
