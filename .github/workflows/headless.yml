@@ -64,12 +64,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: headless-output-${{ github.run_number }}
-          path: |
-            ${{ runner.temp }}/headless-output/subscriptions.txt
-            ${{ runner.temp }}/headless-output/result.json
-            ${{ runner.temp }}/headless-output/run.json
-            ${{ runner.temp }}/headless-output/telegram-nodes.txt
-            ${{ runner.temp }}/headless-output/telegram-status.json
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/headless-output
+          if-no-files-found: error
           retention-days: 7
           compression-level: 9
