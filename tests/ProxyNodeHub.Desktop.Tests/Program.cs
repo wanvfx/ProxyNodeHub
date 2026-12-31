@@ -56,6 +56,7 @@ internal static class Program
             MainForm.HealthText(new RepoInfo { SourceStatus = "unknown" }) == "● 未知",
             "Desktop source health text mapping");
         CheckLogStoreCleanup(root);
+        CheckSearchHistoryConcurrency(root);
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally
@@ -85,6 +86,38 @@ internal static class Program
             "Unknown keys and comments survive session generation");
         Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
             "Managed string list replacement");
+    }
+
+    private static void CheckSearchHistoryConcurrency(string root)
+    {
+        var path = Path.Combine(root, "searched-repos.json");
+        SearchHistory.PathOverride = path;
+        try
+        {
+            SearchHistory.Clear();
+            var failures = 0;
+            Parallel.For(0, 40, i =>
+            {
+                try
+                {
+                    SearchHistory.AddRepos([$"fixture/repo-{i}"], 1);
+                    _ = SearchHistory.IsExcluded($"fixture/repo-{i}");
+                    _ = SearchHistory.GetExcludedCount();
+                }
+                catch { Interlocked.Increment(ref failures); }
+            });
+            Check(failures == 0, "Concurrent search history access does not throw");
+            Check(SearchHistory.IsExcluded("fixture/repo-0") &&
+                SearchHistory.GetExcludedCount() == 40,
+                "Concurrent search history writes keep all entries");
+            SearchHistory.Clear();
+            Check(SearchHistory.GetExcludedCount() == 0, "Search history clear resets entries");
+        }
+        finally
+        {
+            SearchHistory.PathOverride = null;
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
     }
 
     private static void CheckLogStoreCleanup(string root)

@@ -22,24 +22,27 @@ public class RepoEntry
 }
 
 /// <summary>
-/// 搜索历史管理器
+/// 搜索历史管理器（所有读写都在同一把锁内，避免并发修改 List）
 /// </summary>
 public static class SearchHistory
 {
-    private static readonly string FilePath = Path.Combine(
+    /// <summary>测试用路径覆盖；为空时使用默认 AppData 路径。</summary>
+    internal static string? PathOverride;
+
+    private static string FilePath => PathOverride ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "ProxyNodeHub", "searched_repos.json");
 
-    private static SearchRecord _record = null!;
+    private static SearchRecord? _record;
     private static readonly object _lock = new();
 
     /// <summary>加载搜索记录</summary>
     public static SearchRecord Load()
     {
-        if (_record != null) return _record;
-
         lock (_lock)
         {
+            if (_record != null) return _record;
+
             try
             {
                 if (File.Exists(FilePath))
@@ -62,7 +65,7 @@ public static class SearchHistory
         {
             try
             {
-                var json = JsonSerializer.Serialize(_record, new JsonSerializerOptions { WriteIndented = true });
+                var json = JsonSerializer.Serialize(Load(), new JsonSerializerOptions { WriteIndented = true });
                 AtomicFile.Write(FilePath, json);
             }
             catch { }
@@ -72,32 +75,38 @@ public static class SearchHistory
     /// <summary>添加仓库到记录</summary>
     public static void AddRepos(List<string> repoNames, int saveDays)
     {
-        var record = Load();
-        record.SaveDays = saveDays;
-        var expiryDate = DateTime.Now.AddDays(saveDays);
-
-        foreach (var name in repoNames)
+        lock (_lock)
         {
-            if (!record.Repos.Any(r => r.FullName == name))
-            {
-                record.Repos.Add(new RepoEntry
-                {
-                    FullName = name,
-                    ExpiryDate = expiryDate
-                });
-            }
-        }
+            var record = Load();
+            record.SaveDays = saveDays;
+            var expiryDate = DateTime.Now.AddDays(saveDays);
 
-        CleanupExpired();
-        Save();
+            foreach (var name in repoNames)
+            {
+                if (!record.Repos.Any(r => r.FullName == name))
+                {
+                    record.Repos.Add(new RepoEntry
+                    {
+                        FullName = name,
+                        ExpiryDate = expiryDate
+                    });
+                }
+            }
+
+            record.Repos.RemoveAll(r => r.ExpiryDate <= DateTime.Now);
+            Save();
+        }
     }
 
     /// <summary>检查仓库是否已被记录且未过期</summary>
     public static bool IsExcluded(string fullName)
     {
-        var record = Load();
-        var entry = record.Repos.FirstOrDefault(r => r.FullName == fullName);
-        return entry != null && entry.ExpiryDate > DateTime.Now;
+        lock (_lock)
+        {
+            var record = Load();
+            var entry = record.Repos.FirstOrDefault(r => r.FullName == fullName);
+            return entry != null && entry.ExpiryDate > DateTime.Now;
+        }
     }
 
     /// <summary>清除所有记录</summary>
@@ -117,15 +126,21 @@ public static class SearchHistory
     /// <summary>清理过期记录</summary>
     public static void CleanupExpired()
     {
-        var record = Load();
-        record.Repos.RemoveAll(r => r.ExpiryDate <= DateTime.Now);
-        Save();
+        lock (_lock)
+        {
+            var record = Load();
+            record.Repos.RemoveAll(r => r.ExpiryDate <= DateTime.Now);
+            Save();
+        }
     }
 
     /// <summary>获取排除的仓库数量</summary>
     public static int GetExcludedCount()
     {
-        var record = Load();
-        return record.Repos.Count(r => r.ExpiryDate > DateTime.Now);
+        lock (_lock)
+        {
+            var record = Load();
+            return record.Repos.Count(r => r.ExpiryDate > DateTime.Now);
+        }
     }
 }
