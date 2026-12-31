@@ -146,6 +146,10 @@ async (page) => {
     assert(box.x >= 0 && box.x + box.width <= 375 && box.y >= 0 && box.y + box.height <= 812, "Narrow-screen popup must remain within viewport");
     await page.keyboard.press("Escape");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Narrow-screen layout must not overflow");
+    assert(await page.locator("#repo-search").evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16),
+      "Narrow-screen inputs must use 16px to avoid iOS focus zoom");
+    assert(await page.locator("#repo-rows tr").first().evaluate(el => getComputedStyle(el).display === "grid"),
+      "Narrow-screen repository rows must render as cards");
     await page.locator("#github-save").click();
     await page.locator("#confirmation-dialog").waitFor({ state: "visible" });
     await page.evaluate(() => { location.hash = "history"; });

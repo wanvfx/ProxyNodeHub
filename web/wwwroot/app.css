@@ -224,6 +224,7 @@ th { text-align: left; font-weight: 500; font-size: .6875rem; color: var(--ink-m
 .status-label { display: inline-block; border: 1px solid var(--rule); padding: 4px 10px; font-size: .75rem; }
 .status-label.is-ready { color: var(--live); border-color: #b5c0a9; }
 .table-scroll { max-width: 100%; overflow-x: auto; border-top: 1px solid var(--ink); }
+.table-scroll, .repo-scroll, .node-table-scroll { -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .data-table { min-width: 580px; }
 .data-table th, .data-table td { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--rule); }
 .data-table th:last-child, .data-table td:last-child { padding-right: 0; }
@@ -311,6 +312,36 @@ th { text-align: left; font-weight: 500; font-size: .6875rem; color: var(--ink-m
   .export-group label { flex-basis: calc(50% - 12px); }
   .export-group button { width: 100%; }
   .inline-actions > label { width: 100%; }
+
+  /* 小屏：输入控件保持 16px，避免 iOS 聚焦时自动放大页面 */
+  input, select, textarea, .copy-row input { font-size: 1rem; }
+  /* 小屏：横屏刘海安全区内边距 */
+  main { padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); }
+  .topline, .notice, .subscription-actions { flex-wrap: wrap; }
+  .page-header { padding-block: 24px 20px; gap: 16px; }
+  .run-times { gap: 12px; }
+  .pagination { gap: 12px; }
+  .pagination > div { width: 100%; justify-content: space-between; }
+  .pagination .button { flex: 1; }
+  .checker-stats { gap: 16px 24px; }
+  pre { padding: 14px; }
+  .repo-detail { padding-block: 24px; }
+  .detail-stats { gap: 16px 12px; }
+  .section-heading { gap: 12px; }
+  .confirmation-dialog { padding: 20px; }
+}
+
+@media (max-width: 420px) {
+  .sidebar { padding: 16px 12px 0; }
+  .sidebar nav { gap: 0 4px; }
+  .sidebar nav a { font-size: .75rem; gap: 6px; padding: 10px 2px; }
+  .repo-table tr { column-gap: 6px; }
+  .repo-table .nodes-cell { padding-right: 4px; }
+  .score-number { font-size: 1.125rem; }
+  .button { padding-inline: 12px; }
+  .confirmation-dialog { padding: 16px; }
+  .confirmation-actions { gap: 8px; }
+  .confirmation-actions .button { flex: 1; }
 }
 
 @media (hover: hover) {
