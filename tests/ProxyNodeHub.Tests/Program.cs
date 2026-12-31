@@ -22,6 +22,18 @@ static Task<HttpResponseMessage> Reply(string body, HttpStatusCode status = Http
 
 const string node = "vless://fixture@example.com:443?security=tls#fixture";
 Check(NodeParser.CountNodes(node) == 1, "URI node count");
+{
+    var upperVmess = "VMESS://" + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+        "{\"v\":\"2\",\"ps\":\"upper\",\"add\":\"example.com\",\"port\":\"443\",\"id\":\"11111111-1111-1111-1111-111111111111\"}"));
+    var upperLines = NodeParser.SplitNodeLines("VMESS://abcd\nVLESS://fixture@example.com:443#x");
+    Check(upperLines.Count == 2 && upperLines[0].StartsWith("VMESS://", StringComparison.Ordinal) &&
+        upperLines[1].StartsWith("VLESS://", StringComparison.Ordinal),
+        "NodeParser accepts uppercase protocol prefixes");
+    Check(NodeParser.GetDedupKey(upperVmess) == "example.com:443",
+        "NodeParser dedup key handles uppercase vmess prefix");
+    Check(NodeParser.CountNodes("SS://fixture@example.com:443") == 1,
+        "NodeParser counts uppercase ss node");
+}
 Check(ProductInfo.UserAgent == "ProxyNodeHub/" + ProductInfo.Version &&
     ProductInfo.Version != "0.0.0" &&
     ProductInfo.UserAgent == "ProxyNodeHub/" + typeof(GitHubService).Assembly

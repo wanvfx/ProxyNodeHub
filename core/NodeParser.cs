@@ -50,17 +50,17 @@ public static class NodeParser
         var result = new List<string>();
         var text = content.Trim();
 
-        if (!Protocols.Any(p => text.Contains(p)))
+        if (!Protocols.Any(p => text.Contains(p, StringComparison.OrdinalIgnoreCase)))
         {
             var decoded = TryDecodeBase64(text);
-            if (decoded != null && Protocols.Any(p => decoded.Contains(p)))
+            if (decoded != null && Protocols.Any(p => decoded.Contains(p, StringComparison.OrdinalIgnoreCase)))
                 text = decoded;
         }
 
         foreach (var rawLine in text.Split('\n'))
         {
             var line = rawLine.Trim();
-            if (line.Length > 10 && Protocols.Any(p => line.StartsWith(p)))
+            if (line.Length > 10 && Protocols.Any(p => line.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
                 result.Add(line);
         }
         return result;
@@ -73,7 +73,7 @@ public static class NodeParser
         {
             uri = uri.Trim();
 
-            if (uri.StartsWith("vmess://"))
+            if (uri.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
             {
                 var json = TryDecodeBase64(uri[8..]);
                 if (json == null) return null;
@@ -85,9 +85,9 @@ public static class NodeParser
                 return null;
             }
 
-            if (uri.StartsWith("vless://") || uri.StartsWith("trojan://") ||
-                uri.StartsWith("hy2://") || uri.StartsWith("hysteria2://") ||
-                uri.StartsWith("hysteria://") || uri.StartsWith("tuic://") || uri.StartsWith("anytls://"))
+            if (uri.StartsWith("vless://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("trojan://", StringComparison.OrdinalIgnoreCase) ||
+                uri.StartsWith("hy2://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("hysteria2://", StringComparison.OrdinalIgnoreCase) ||
+                uri.StartsWith("hysteria://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("tuic://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("anytls://", StringComparison.OrdinalIgnoreCase))
             {
                 var rest = uri[(uri.IndexOf("://") + 3)..];
                 if (rest.Contains('@')) rest = rest[(rest.LastIndexOf('@') + 1)..];
@@ -96,7 +96,7 @@ public static class NodeParser
                 return rest.Contains(':') ? rest : null;
             }
 
-            if (uri.StartsWith("ss://"))
+            if (uri.StartsWith("ss://", StringComparison.OrdinalIgnoreCase))
             {
                 var rest = uri[5..];
                 if (rest.Contains('@')) rest = rest[(rest.LastIndexOf('@') + 1)..];
@@ -105,7 +105,7 @@ public static class NodeParser
                 return rest.Contains(':') ? rest : null;
             }
 
-            if (uri.StartsWith("ssr://"))
+            if (uri.StartsWith("ssr://", StringComparison.OrdinalIgnoreCase))
             {
                 var decoded = TryDecodeBase64(uri[6..]);
                 if (decoded != null)
