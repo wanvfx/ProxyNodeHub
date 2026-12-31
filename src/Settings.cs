@@ -58,7 +58,13 @@ public class AppSettings
         }
     }
 
-    private static string SettingsPath => Path.Combine(Dir, "settings.json");
+    /// <summary>测试用路径覆盖；为空时使用 exe 同目录 settings.json。</summary>
+    internal static string? PathOverride;
+
+    private static string SettingsPath => PathOverride ?? Path.Combine(Dir, "settings.json");
+
+    /// <summary>最近一次 Load/Save 失败原因（成功时清空），用于诊断设置读写失败。</summary>
+    internal static string? LastError { get; private set; }
 
     /// <summary>加载后的单例缓存。KernelPath 等 getter 每次都 Load，之前是每次
     /// 读盘反序列化；缓存后 Load 只读一次盘，之后全部走内存。</summary>
@@ -71,8 +77,13 @@ public class AppSettings
         {
             if (File.Exists(SettingsPath))
                 _cache = JsonSerializer.Deserialize(File.ReadAllText(SettingsPath), AppJsonContext.Default.AppSettings) ?? new();
+            LastError = null;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            LogStore.Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 设置读取失败，使用默认设置：{ex.GetType().Name}{Environment.NewLine}");
+        }
         _cache ??= new AppSettings();
         return _cache;
     }
@@ -86,8 +97,13 @@ public class AppSettings
         try
         {
             AtomicFile.Write(SettingsPath, JsonSerializer.Serialize(this, AppJsonContext.Default.AppSettings));
+            LastError = null;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            LogStore.Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 设置保存失败：{ex.GetType().Name}{Environment.NewLine}");
+        }
     }
 
     public string GetToken() => GithubKey ?? "";

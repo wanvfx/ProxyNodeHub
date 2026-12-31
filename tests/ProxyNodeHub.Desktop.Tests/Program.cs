@@ -59,6 +59,7 @@ internal static class Program
         CheckSearchHistoryConcurrency(root);
         CheckSpeedTestStoreConcurrency(root);
         CheckKernelRollback(root);
+        CheckSettingsErrorObservability(root);
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally
@@ -88,6 +89,35 @@ internal static class Program
             "Unknown keys and comments survive session generation");
         Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
             "Managed string list replacement");
+    }
+
+    private static void CheckSettingsErrorObservability(string root)
+    {
+        var settingsPath = Path.Combine(root, "settings-invalid.json");
+        var logPath = Path.Combine(root, "settings-log.txt");
+        AppSettings.PathOverride = settingsPath;
+        LogStore.PathOverride = logPath;
+        try
+        {
+            File.WriteAllText(settingsPath, "{ not valid json");
+            AppSettings.Invalidate();
+            var loaded = AppSettings.Load();
+            Check(loaded.RepoCount == 30 && !string.IsNullOrEmpty(AppSettings.LastError),
+                "Invalid settings file falls back to defaults and records the error");
+            AppSettings.Invalidate();
+            var ok = AppSettings.Load();
+            ok.RepoCount = 31;
+            ok.Save();
+            Check(string.IsNullOrEmpty(AppSettings.LastError) && File.Exists(settingsPath) &&
+                File.ReadAllText(settingsPath).Contains("31", StringComparison.Ordinal),
+                "Saving settings clears the recorded error and writes the file");
+        }
+        finally
+        {
+            AppSettings.PathOverride = null;
+            AppSettings.Invalidate();
+            LogStore.PathOverride = null;
+        }
     }
 
     private static void CheckKernelRollback(string root)
