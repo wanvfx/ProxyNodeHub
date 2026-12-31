@@ -267,9 +267,17 @@ internal static class Program
             var rewritten = File.ReadAllText(path);
             Check(rewritten.Contains("recent line") && !rewritten.Contains("old line"),
                 "Log cleanup rewrites the log file without expired lines");
-            Check(!LogStore.TryParseTimestamp("[12:34:56] no date", out _) &&
-                LogStore.TryParseTimestamp($"[{recent}] ok", out _),
-                "Log timestamp parser requires the full date prefix");
+        Check(!LogStore.TryParseTimestamp("[12:34:56] no date", out _) &&
+            LogStore.TryParseTimestamp($"[{recent}] ok", out _),
+            "Log timestamp parser requires the full date prefix");
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        LogStore.Append($"[{stamp}] buffered line{Environment.NewLine}");
+        LogStore.Flush();
+        Check(File.ReadAllText(path).Contains("buffered line"),
+            "LogStore.Flush persists buffered lines");
+        LogStore.Append($"[{stamp}] load-flushed line{Environment.NewLine}");
+        Check(LogStore.Load().Contains("load-flushed line"),
+            "LogStore.Load flushes pending buffered lines");
         }
         finally
         {

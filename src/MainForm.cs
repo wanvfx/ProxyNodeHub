@@ -1549,6 +1549,7 @@ public class MainForm : Form
 
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
+        LogStore.Flush();
         _cts?.Cancel();
         _settings.RepoCount = (int)_numRepos.Value;
         _settings.MinCommitsPerDay = (int)_numMinCommits.Value;
