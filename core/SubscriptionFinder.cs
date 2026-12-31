@@ -303,7 +303,7 @@ public static partial class SubscriptionFinder
                 RegexOptions.IgnoreCase), 4));
         if (github.ExternalSources.AllowCodeberg)
             candidates.Add((new Regex(@"https://codeberg\.org/([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)/raw/branch/([a-zA-Z0-9_.-]+)/([^\s\)\]""'<>,;]+)",
-                RegexOptions.IgnoreCase), 5));
+                RegexOptions.IgnoreCase), 4));
 
         var seen = new HashSet<string>();
         foreach (var candidate in candidates)

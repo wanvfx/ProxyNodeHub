@@ -235,6 +235,9 @@ try
     Check(externalLinks.Count == 4 && externalLinks.Any(l => l.Url == gist) && externalLinks.Any(l => l.Url == jsdelivr) &&
         externalLinks.Any(l => l.Url == gitlab) && externalLinks.Any(l => l.Url == codeberg),
         "README parsing discovers all enabled external raw sources");
+    Check(externalLinks.All(l => !string.IsNullOrEmpty(l.Name) && l.Type == "Base64") &&
+        externalLinks.Single(l => l.Url == codeberg).Name == "sub.txt",
+        "External README links keep their path name and detected type (Codeberg capture group aligned)");
     var cacheHits = 0;
     using var cached = new GitHubService(restrictPublicSources: true,
         apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
