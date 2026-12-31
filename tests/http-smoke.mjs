@@ -52,6 +52,7 @@ function assertNoSecretFields(value) {
 
 status(await request('/live'), 200, 'Liveness');
 status(await request('/api/state'), 401, 'Anonymous state access');
+status(await request('/api/health'), 401, 'Anonymous source health access');
 const page = await request('/');
 status(page, 200, 'Web page');
 const csp = page.headers.get('content-security-policy') ?? '';
@@ -111,8 +112,35 @@ try {
   status(await request('/api/connections/github', { method: 'PUT', body: { mode: 'environment' } }), 204, 'Restore GitHub environment');
   status(await request('/api/connections/checker', { method: 'PUT', body: { mode: 'environment' } }), 204, 'Restore checker environment');
 }
-for (const endpoint of ['/api/search-history', '/api/mirrors', '/api/logs'])
+for (const endpoint of ['/api/search-history', '/api/mirrors', '/api/logs', '/api/health'])
   status(await request(endpoint), 200, `Read ${endpoint}`);
+{
+  const healthBefore = await (await request('/api/health')).json();
+  assert(Array.isArray(healthBefore.trend) && Array.isArray(healthBefore.repositories) &&
+    healthBefore.notifications && typeof healthBefore.notifications.enabled === 'boolean',
+    'Source health exposes trend, repositories and notification settings');
+  const notificationsOriginal = healthBefore.notifications;
+  try {
+    status(await request('/api/notifications', {
+      method: 'PUT', csrf: false,
+      body: { ...notificationsOriginal, enabled: true, webhookUrl: 'http://127.0.0.1:9/hook' },
+    }), 400, 'Notifications without CSRF');
+    status(await request('/api/notifications', {
+      method: 'PUT',
+      body: { ...notificationsOriginal, enabled: true, webhookUrl: 'ftp://invalid' },
+    }), 400, 'Invalid webhook scheme rejected');
+    status(await request('/api/notifications', {
+      method: 'PUT',
+      body: { ...notificationsOriginal, enabled: true, webhookUrl: 'http://127.0.0.1:9/hook' },
+    }), 204, 'Save notifications');
+    const healthAfter = await (await request('/api/health')).json();
+    assert.equal(healthAfter.notifications.enabled, true, 'Notification settings are observable');
+    assert.equal(healthAfter.notifications.webhookUrl, 'http://127.0.0.1:9/hook', 'Webhook URL is persisted');
+  } finally {
+    status(await request('/api/notifications', { method: 'PUT', body: notificationsOriginal }), 204,
+      'Restore notifications');
+  }
+}
 status(await request('/api/favorites/batch', { method: 'PUT', body: { fullNames: [], favorite: true } }), 400, 'Empty batch rejected');
 status(await request('/api/recheck', { method: 'POST', body: { fullNames: [] } }), 400, 'Empty recheck rejected');
 status(await request('/api/checker/stop', { method: 'POST', csrf: false }), 400, 'Checker mutation requires CSRF');
