@@ -1,0 +1,7 @@
+<Project>
+  <!-- 单一版本来源：所有项目（core/web/headless/src/tests）继承此版本号。
+       发版时只改这里 + README 的包名示例。 -->
+  <PropertyGroup>
+    <Version>1.1.4</Version>
+  </PropertyGroup>
+</Project>

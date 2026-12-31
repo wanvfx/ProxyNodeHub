@@ -8,9 +8,9 @@ $src  = Join-Path $root "src"
 $dist = Join-Path $root "dist"
 $rels = Join-Path $root "Releases"
 
-# 版本号从 csproj 读取，避免两处不同步
-$csproj = Join-Path $src "ProxyNodeHub.csproj"
-$m = Select-String -Path $csproj -Pattern '<Version>(.*?)</Version>'
+# 版本号从 Directory.Build.props 读取（单一版本来源），避免多处不同步
+$props = Join-Path $root "Directory.Build.props"
+$m = Select-String -Path $props -Pattern '<Version>(.*?)</Version>'
 $ver = if ($m) { $m.Matches[0].Groups[1].Value } else { "0.0.1" }
 Write-Host "== ProxyNodeHub v$ver 编译 ==" -ForegroundColor Cyan
 

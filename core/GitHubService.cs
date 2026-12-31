@@ -44,11 +44,8 @@ public class GitHubService : IDisposable
     private const string ApiBase = "https://api.github.com";
     private const string RawBaseLen = "https://raw.githubusercontent.com/";
 
-    /// <summary>
-    /// 统一 UA。历史上有两处硬编码 "4.9"/"4.5" 各写各的，导致不一致；
-    /// 收口到这里，与 csproj 的版本号一致。
-    /// </summary>
-    private const string UserAgent = "ProxyNodeHub/0.0.1";
+    /// <summary>统一 UA，版本号来自程序集（Directory.Build.props 单一来源）。</summary>
+    private static string UserAgent => ProductInfo.UserAgent;
 
     public bool HasToken => !string.IsNullOrEmpty(_token);
 

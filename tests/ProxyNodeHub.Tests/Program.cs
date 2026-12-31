@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using ProxyNodeHub;
@@ -21,6 +22,31 @@ static Task<HttpResponseMessage> Reply(string body, HttpStatusCode status = Http
 
 const string node = "vless://fixture@example.com:443?security=tls#fixture";
 Check(NodeParser.CountNodes(node) == 1, "URI node count");
+Check(ProductInfo.UserAgent == "ProxyNodeHub/" + ProductInfo.Version &&
+    ProductInfo.Version != "0.0.0" &&
+    ProductInfo.UserAgent == "ProxyNodeHub/" + typeof(GitHubService).Assembly
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0],
+    "Product User-Agent follows the single assembly version source");
+{
+    string? apiUa = null;
+    using var uaGitHub = new GitHubService(apiHandler: new StubHandler((request, _) =>
+    {
+        apiUa = request.Headers.UserAgent.ToString();
+        return Reply("{\"items\":[]}");
+    }), rawHandler: new StubHandler((_, _) => throw new Exception("Unexpected raw request")));
+    await uaGitHub.SearchReposAsync("fixture", 1);
+    Check(apiUa == ProductInfo.UserAgent, "GitHubService sends the product User-Agent");
+}
+{
+    string? telegramUa = null;
+    using var telegram = new TelegramSourceClient(new StubHandler((request, _) =>
+    {
+        telegramUa = request.Headers.UserAgent.ToString();
+        return Reply("<html><body>vless://11111111-1111-1111-1111-111111111111@example.com:443#one</body></html>");
+    }));
+    await telegram.FetchAsync(["fixture_channel"]);
+    Check(telegramUa == ProductInfo.UserAgent, "TelegramSourceClient sends the product User-Agent");
+}
 Check(NodeParser.CountNodes(Convert.ToBase64String(Encoding.UTF8.GetBytes(node))) == 1, "Base64 node count");
 Check(NodeParser.CountNodes("proxies:\nproxy-groups:\n  - name: Auto\n    type: select\n    proxies: [DIRECT]") == 0,
     "Empty Clash template must not count proxy groups as nodes");

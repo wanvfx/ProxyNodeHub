@@ -48,7 +48,7 @@ jobs:
       - name: Package
         run: |
           New-Item -ItemType Directory -Force -Path Releases | Out-Null
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { (Select-Xml -Path src/ProxyNodeHub.csproj -XPath '//Version').Node.InnerText }
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { (Select-Xml -Path Directory.Build.props -XPath '//Version').Node.InnerText }
           if (-not $version.StartsWith('v')) { $version = "v$version" }
           Compress-Archive -Path dist/release/self-contained/* -DestinationPath "Releases/ProxyNodeHub_${version}_self-contained.zip" -CompressionLevel Optimal -Force
           Compress-Archive -Path dist/release/framework-dependent/* -DestinationPath "Releases/ProxyNodeHub_${version}_framework-dependent.zip" -CompressionLevel Optimal -Force

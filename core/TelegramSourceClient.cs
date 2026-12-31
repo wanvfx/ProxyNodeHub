@@ -25,7 +25,7 @@ public sealed class TelegramSourceClient : IDisposable
             Timeout = TimeSpan.FromSeconds(10),
             MaxResponseContentBufferSize = 2 * 1024 * 1024
         };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("ProxyNodeHub/1.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(ProductInfo.UserAgent);
     }
 
     public async Task<TelegramSourceResult> FetchAsync(IEnumerable<string> channels, CancellationToken ct = default)

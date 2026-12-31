@@ -10,7 +10,6 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <RootNamespace>ProxyNodeHub</RootNamespace>
     <AssemblyName>ProxyNodeHub</AssemblyName>
-    <Version>1.1.4</Version>
     <ApplicationIcon>logo.ico</ApplicationIcon>
   </PropertyGroup>
 
