@@ -14,6 +14,7 @@ internal static class Program
         {
             CheckConfigRoundTrip();
             CheckModernButtonAccessibility();
+            CheckExtraSourceDefinitions();
             await CheckRunnerSessionAndHistory();
             await CheckKernelInstallGate();
             CheckDiskFailure();
@@ -159,6 +160,14 @@ internal static class Program
         thread.Start();
         if (!thread.Join(TimeSpan.FromSeconds(10))) throw new Exception("ModernButton accessibility test timed out");
         if (error is not null) throw error;
+    }
+
+    private static void CheckExtraSourceDefinitions()
+    {
+        Check(MainForm.ExtraSourceKeys.SequenceEqual(["Gist", "JsDelivr", "GitLab", "Codeberg"]),
+            "Extra subscription sources keep the expected order and keys");
+        Check(MainForm.AllExtraSourcesDisabledByDefault(),
+            "All extra subscription sources are disabled by default");
     }
 
     private static void CheckSettingsErrorObservability(string root)

@@ -23,8 +23,38 @@ public class MainForm : Form
     private ModernButton _btnTestProxy = null!;
     private ModernButton _btnSearch = null!, _btnExport = null!, _btnInspector = null!, _btnFavorites = null!, _btnFeatureLib = null!, _btnSpeedTest = null!;
     private ModernButton _btnTabDetails = null!, _btnTabLog = null!, _btnEye = null!, _btnResetHistory = null!;
-    private CheckBox _chkAutoClean = null!, _chkGist = null!, _chkJsDelivr = null!,
-        _chkGitLab = null!, _chkCodeberg = null!;
+    private CheckBox _chkAutoClean = null!;
+
+    // 额外订阅来源：默认只显示「额外订阅」按钮，点击后展开小面板显示勾选框。
+    private ModernButton _btnExtraSubs = null!;
+    private FlowLayoutPanel _extraSubsPanel = null!;
+    private readonly Dictionary<string, CheckBox> _extraSourceBoxes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 额外订阅来源定义（数据驱动）：新增来源只需在 <see cref="ExtraSourceDefs"/> 追加一行，
+    /// 并在 GitHubService.ExternalSourceOptions / IsAllowedSubscription / SubscriptionFinder 中补对应校验。
+    /// </summary>
+    private sealed record ExtraSourceDef(string Key, string Label, string Hint,
+        Func<AppSettings, bool> Get, Action<AppSettings, bool> Set);
+
+    private static readonly ExtraSourceDef[] ExtraSourceDefs =
+    {
+        new("Gist", "Gist", "允许 gist.githubusercontent.com 的 raw 订阅链接（默认关闭）",
+            s => s.EnableGist, (s, v) => s.EnableGist = v),
+        new("JsDelivr", "jsDelivr", "允许 cdn.jsdelivr.net 等 jsDelivr GH 订阅链接（默认关闭）",
+            s => s.EnableJsDelivr, (s, v) => s.EnableJsDelivr = v),
+        new("GitLab", "GitLab", "允许 gitlab.com 的 raw 订阅链接（默认关闭）",
+            s => s.EnableGitLab, (s, v) => s.EnableGitLab = v),
+        new("Codeberg", "Codeberg", "允许 codeberg.org 的 raw 订阅链接（默认关闭）",
+            s => s.EnableCodeberg, (s, v) => s.EnableCodeberg = v),
+    };
+
+    /// <summary>测试用：额外订阅来源的 Key 列表（顺序即面板中的勾选框顺序）。</summary>
+    internal static IReadOnlyList<string> ExtraSourceKeys => ExtraSourceDefs.Select(d => d.Key).ToArray();
+
+    /// <summary>测试用：默认设置下所有额外订阅来源开关都应为关闭。</summary>
+    internal static bool AllExtraSourcesDisabledByDefault() =>
+        ExtraSourceDefs.All(d => !d.Get(new AppSettings()));
     private DataGridView _dgv = null!;
     // 流式刷新节流：分析阶段每个仓库完成都触发 RefreshGrid，100 个仓库就是
     // 100 次整表重建。这里把 120ms 内的多次刷新合并成一次。
@@ -295,18 +325,30 @@ public class MainForm : Form
         _chkAutoClean.CheckedChanged += (s, e) => ApplyFilters();
         filterRow1.Controls.Add(_chkAutoClean);
 
-        _chkGist = new CheckBox { Text = "Gist", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
-        _chkGist.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
-        filterRow1.Controls.Add(_chkGist);
-        _chkJsDelivr = new CheckBox { Text = "jsDelivr", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
-        _chkJsDelivr.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
-        filterRow1.Controls.Add(_chkJsDelivr);
-        _chkGitLab = new CheckBox { Text = "GitLab", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
-        _chkGitLab.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
-        filterRow1.Controls.Add(_chkGitLab);
-        _chkCodeberg = new CheckBox { Text = "Codeberg", AutoSize = true, ForeColor = Theme.Ink, Margin = new Padding(4, 5, 6, 0) };
-        _chkCodeberg.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
-        filterRow1.Controls.Add(_chkCodeberg);
+        // 额外订阅来源：默认只显示「额外订阅」按钮，点击后展开小面板（勾选框由 ExtraSourceDefs 数据驱动生成）
+        _btnExtraSubs = new ModernButton { Text = "▸ 额外订阅", Ghost = true, BackColor = Theme.PaperHi, Size = new Size(84, 26), CornerRadius = 2, Margin = new Padding(4, 4, 6, 0), Font = Fonts.Ui9 };
+        UiMetrics.FitWidth(_btnExtraSubs);
+        _btnExtraSubs.Click += (s, e) => ToggleExtraSubsPanel();
+        filterRow1.Controls.Add(_btnExtraSubs);
+
+        _extraSubsPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, WrapContents = true, AutoScroll = false,
+            BackColor = Theme.PaperHi, Padding = new Padding(8, 2, 8, 4), Visible = false,
+        };
+        _extraSubsPanel.Controls.Add(MakeLabel("额外订阅来源："));
+        foreach (var def in ExtraSourceDefs)
+        {
+            var box = new CheckBox
+            {
+                Text = def.Label, AutoSize = true, Checked = false,
+                ForeColor = Theme.Ink, Margin = new Padding(4, 5, 10, 0),
+            };
+            box.CheckedChanged += (s, e) => ApplyExternalSourcePolicy();
+            _tooltip.SetToolTip(box, def.Hint);
+            _extraSourceBoxes[def.Key] = box;
+            _extraSubsPanel.Controls.Add(box);
+        }
 
         // 保存天数
         filterRow1.Controls.Add(MakeLabel("保存天数"));
@@ -359,6 +401,7 @@ public class MainForm : Form
         _btnInspector.Click += (s, e) => ToggleInspector();
         filterRow1.Controls.Add(_btnInspector);
 
+        header.Controls.Add(_extraSubsPanel);
         header.Controls.Add(filterRow1);
         header.Controls.Add(toolbar);
         header.Controls.Add(inkRule);
@@ -1515,10 +1558,8 @@ public class MainForm : Form
         _numActiveDays.Value = Clamp(_settings.MinActiveDays, 0, 3650);
         _numInactiveDays.Value = Clamp(_settings.InactiveDays, 3, 30);
         _chkAutoClean.Checked = _settings.AutoClean;
-        _chkGist.Checked = _settings.EnableGist;
-        _chkJsDelivr.Checked = _settings.EnableJsDelivr;
-        _chkGitLab.Checked = _settings.EnableGitLab;
-        _chkCodeberg.Checked = _settings.EnableCodeberg;
+        foreach (var def in ExtraSourceDefs)
+            if (_extraSourceBoxes.TryGetValue(def.Key, out var box)) box.Checked = def.Get(_settings);
         ApplyExternalSourcePolicy();
 
         // key 只来自 exe 同目录的 settings.json。不做环境变量 GITHUB_TOKEN 回退：
@@ -1556,10 +1597,8 @@ public class MainForm : Form
         _settings.MinActiveDays = (int)_numActiveDays.Value;
         _settings.InactiveDays = (int)_numInactiveDays.Value;
         _settings.AutoClean = _chkAutoClean.Checked;
-        _settings.EnableGist = _chkGist.Checked;
-        _settings.EnableJsDelivr = _chkJsDelivr.Checked;
-        _settings.EnableGitLab = _chkGitLab.Checked;
-        _settings.EnableCodeberg = _chkCodeberg.Checked;
+        foreach (var def in ExtraSourceDefs)
+            if (_extraSourceBoxes.TryGetValue(def.Key, out var box)) def.Set(_settings, box.Checked);
         _settings.InspectorOpen = _inspectorOpen;
         _settings.SetToken(_txtToken.Text.Trim());
         if (WindowState == FormWindowState.Maximized)
@@ -1578,9 +1617,27 @@ public class MainForm : Form
         _settings.Save();
     }
 
-    private void ApplyExternalSourcePolicy() =>
-        _github.ConfigureExternalSources(new ExternalSourceOptions(_chkGist.Checked, _chkJsDelivr.Checked,
-            _chkGitLab.Checked, _chkCodeberg.Checked));
+    /// <summary>表头行高基准值（行 0 固定高度，面板展开时在此之上补足）。</summary>
+    private const float HeaderBaseHeight = 132f;
+
+    /// <summary>展开/收起「额外订阅」小面板。</summary>
+    private void ToggleExtraSubsPanel() => SetExtraSubsPanelVisible(!_extraSubsPanel.Visible);
+
+    private void SetExtraSubsPanelVisible(bool visible)
+    {
+        _extraSubsPanel.Visible = visible;
+        _btnExtraSubs.Text = visible ? "▾ 额外订阅" : "▸ 额外订阅";
+        // 表头行高固定为 HeaderBaseHeight，面板展开时补足高度，避免被裁掉。
+        _root.RowStyles[0].Height = HeaderBaseHeight + (visible ? _extraSubsPanel.PreferredSize.Height + 6 : 0);
+    }
+
+    private void ApplyExternalSourcePolicy()
+    {
+        bool IsChecked(string key) => _extraSourceBoxes.TryGetValue(key, out var box) && box.Checked;
+        _github.ConfigureExternalSources(new ExternalSourceOptions(
+            AllowGist: IsChecked("Gist"), AllowJsDelivr: IsChecked("JsDelivr"),
+            AllowGitLab: IsChecked("GitLab"), AllowCodeberg: IsChecked("Codeberg")));
+    }
 
     private void LoadCache()
     {
