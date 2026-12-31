@@ -14,6 +14,7 @@ public sealed class TelegramSourceClient : IDisposable
         @"(?i)(?:vmess|vless|trojan|ss|ssr|hy2|hysteria2|hysteria|tuic|anytls)://[^\s""'<>\\`<]+",
         RegexOptions.Compiled);
     private static readonly Regex UrlPattern = new(@"https?://[^\s""'<>]+", RegexOptions.Compiled);
+    private static readonly Regex MessagePost = new(@"data-post=""[^""]*/(\d+)""", RegexOptions.Compiled);
     private static readonly string[] ExcludedHosts =
     {
         "t.me", "telegram.me", "telegram.org", "youtube.com", "youtu.be", "twitter.com", "x.com",
@@ -25,13 +26,15 @@ public sealed class TelegramSourceClient : IDisposable
     };
     private readonly HttpClient http;
     private readonly ConcurrentDictionary<string, CacheEntry> cache = new(StringComparer.OrdinalIgnoreCase);
-    private sealed record CacheEntry(List<string> Nodes, List<string> Links, string? ETag, DateTimeOffset CachedAt);
+    private sealed record CacheEntry(List<string> Nodes, List<string> Links, string? ETag, DateTimeOffset CachedAt, long LastMessageId);
     private readonly SemaphoreSlim pace = new(1, 1);
     private DateTimeOffset nextRequestAt = DateTimeOffset.MinValue;
     private const int MaxCacheChannels = 64;
     private const int CacheTtlHours = 6;
     /// <summary>请求间隔（毫秒）；测试可设为 0 加速。</summary>
     internal static int PaceMilliseconds = 250;
+    /// <summary>内存缓存新鲜窗口；测试可设为 0 强制走请求路径。</summary>
+    internal static TimeSpan FreshCacheWindow = TimeSpan.FromMinutes(10);
 
     internal int CacheCount => cache.Count;
 
@@ -64,7 +67,7 @@ public sealed class TelegramSourceClient : IDisposable
             await limit.WaitAsync(ct);
             try
             {
-                if (cache.TryGetValue(channel, out var fresh) && DateTimeOffset.UtcNow - fresh.CachedAt < TimeSpan.FromMinutes(10))
+                if (cache.TryGetValue(channel, out var fresh) && DateTimeOffset.UtcNow - fresh.CachedAt < FreshCacheWindow)
                 {
                     foreach (var node in fresh.Nodes) nodes.Add(node);
                     foreach (var link in fresh.Links) links.Add(link);
@@ -89,9 +92,18 @@ public sealed class TelegramSourceClient : IDisposable
                 }
                 response.EnsureSuccessStatusCode();
                 var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(ct));
+                var maxMessageId = ParseMaxMessageId(html);
+                // 增量游标：页面最大消息 id 未变化时复用缓存，跳过重新解析。
+                if (maxMessageId > 0 && cache.TryGetValue(channel, out var prior) && prior.LastMessageId == maxMessageId)
+                {
+                    cache[channel] = prior with { CachedAt = DateTimeOffset.UtcNow, ETag = response.Headers.ETag?.ToString() ?? prior.ETag };
+                    foreach (var node in prior.Nodes) nodes.Add(node);
+                    foreach (var link in prior.Links) links.Add(link);
+                    return;
+                }
                 var parsed = Parse(html);
                 var parsedLinks = ParseLinks(html);
-                cache[channel] = new CacheEntry(parsed, parsedLinks, response.Headers.ETag?.ToString(), DateTimeOffset.UtcNow);
+                cache[channel] = new CacheEntry(parsed, parsedLinks, response.Headers.ETag?.ToString(), DateTimeOffset.UtcNow, maxMessageId);
                 foreach (var node in parsed) nodes.Add(node);
                 foreach (var link in parsedLinks) links.Add(link);
             }
@@ -127,6 +139,16 @@ public sealed class TelegramSourceClient : IDisposable
             if (line.Length > 12 && NodeParser.CountNodes(line) == 1) result.Add(line);
         }
         return result;
+    }
+
+    /// <summary>解析频道页面中最大的消息 id（data-post="channel/12345"）；无则返回 0。</summary>
+    public static long ParseMaxMessageId(string html)
+    {
+        long max = 0;
+        if (string.IsNullOrEmpty(html)) return max;
+        foreach (Match match in MessagePost.Matches(html))
+            if (long.TryParse(match.Groups[1].Value, out var id) && id > max) max = id;
+        return max;
     }
 
     /// <summary>从频道页面提取可能作为订阅来源的 http(s) 链接（排除社交、图片与代码托管链接）。</summary>

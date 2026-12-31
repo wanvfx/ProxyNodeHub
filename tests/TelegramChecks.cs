@@ -62,6 +62,35 @@ public static class TelegramChecks
             Check(many.CacheCount <= 64 && many.CacheCount > 0, "Telegram cache is bounded to recent channels");
         }
         finally { TelegramSourceClient.PaceMilliseconds = previousPace; }
+
+        // 增量游标：最大消息 id 未变化时复用缓存，不重新解析
+        var previousWindow = TelegramSourceClient.FreshCacheWindow;
+        try
+        {
+            var calls = 0;
+            const string html1 = "<html><div data-post=\"fixture_channel/101\">vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#one trojan://password@example.org:443#two</div></html>";
+            const string html2 = "<html><div data-post=\"fixture_channel/101\">vless://22222222-2222-2222-2222-222222222222@example.com:443?security=tls#three</div></html>";
+            using var cursorClient = new TelegramSourceClient(new StubHandler((_, _) =>
+            {
+                calls++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(calls == 1 ? html1 : html2) });
+            }));
+            TelegramSourceClient.PaceMilliseconds = 0;
+            TelegramSourceClient.FreshCacheWindow = TimeSpan.Zero;
+            var c1 = await cursorClient.FetchAsync(["fixture_channel"], CancellationToken.None);
+            Check(c1.Nodes.Count == 2, "Cursor: first fetch parses nodes");
+            var c2 = await cursorClient.FetchAsync(["fixture_channel"], CancellationToken.None);
+            Check(calls == 2 && c2.Nodes.Count == 2 && c2.Nodes.Any(n => n.Contains("11111111", StringComparison.Ordinal)),
+                "Cursor: unchanged max message id reuses cached parse");
+            Check(TelegramSourceClient.ParseMaxMessageId(html1) == 101 &&
+                TelegramSourceClient.ParseMaxMessageId("<html></html>") == 0,
+                "Cursor: ParseMaxMessageId extracts the largest message id");
+        }
+        finally
+        {
+            TelegramSourceClient.FreshCacheWindow = previousWindow;
+            TelegramSourceClient.PaceMilliseconds = previousPace;
+        }
         Console.WriteLine("Telegram connector checks passed.");
     }
 }
