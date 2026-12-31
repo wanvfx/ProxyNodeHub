@@ -13,6 +13,7 @@ internal static class Program
         try
         {
             CheckConfigRoundTrip();
+            CheckModernButtonAccessibility();
             await CheckRunnerSessionAndHistory();
             await CheckKernelInstallGate();
             CheckDiskFailure();
@@ -126,6 +127,38 @@ internal static class Program
         Check(commentBlock != null && commentBlock.Contains("# top-level comment") &&
             !commentBlock.Contains("filter: custom"),
             "GetBlock keeps top-level comment lines inside the block");
+    }
+
+    private static void CheckModernButtonAccessibility()
+    {
+        // async Main 的续体在线程池（MTA）上运行，而 WinForms 无障碍对象需要 STA。
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var button = new ModernButton { Text = "测试按钮" };
+                var acc = button.AccessibilityObject;
+                Check(acc.Role == AccessibleRole.PushButton, "ModernButton exposes the PushButton accessible role");
+                Check(acc.Name == "测试按钮", "ModernButton accessible name follows its Text");
+                Check(!string.IsNullOrEmpty(acc.DefaultAction), "ModernButton exposes a default action");
+                var clicked = 0;
+                button.Click += (_, _) => clicked++;
+                acc.DoDefaultAction();
+                Check(clicked == 1, "ModernButton default action raises Click");
+                button.Enabled = false;
+                acc.DoDefaultAction();
+                Check(clicked == 1, "Disabled ModernButton ignores the default action");
+                button.Enabled = true;
+                button.PerformClick();
+                Check(clicked == 2, "ModernButton.PerformClick raises Click");
+            }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(TimeSpan.FromSeconds(10))) throw new Exception("ModernButton accessibility test timed out");
+        if (error is not null) throw error;
     }
 
     private static void CheckSettingsErrorObservability(string root)

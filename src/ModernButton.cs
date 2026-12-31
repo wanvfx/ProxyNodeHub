@@ -38,6 +38,38 @@ public class ModernButton : Control
     protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
 
+    /// <summary>供无障碍（UIA Invoke）与测试调用，不依赖窗口是否处于前台。</summary>
+    public void PerformClick()
+    {
+        if (!Enabled) return;
+        OnClick(EventArgs.Empty);
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance() => new ModernButtonAccessibleObject(this);
+
+    /// <summary>
+    /// 自绘按钮默认只暴露为无模式的 Other 元素，读屏器与 UI 自动化无法触发；
+    /// 这里显式声明为 PushButton 并提供 DefaultAction，使 UIA Invoke 可用。
+    /// </summary>
+    private sealed class ModernButtonAccessibleObject : ControlAccessibleObject
+    {
+        private readonly ModernButton _owner;
+
+        public ModernButtonAccessibleObject(ModernButton owner) : base(owner) => _owner = owner;
+
+        public override AccessibleRole Role => AccessibleRole.PushButton;
+
+        public override string? Name
+        {
+            get => string.IsNullOrEmpty(_owner.AccessibleName) ? _owner.Text : _owner.AccessibleName;
+            set => _owner.AccessibleName = value;
+        }
+
+        public override string? DefaultAction => "按下";
+
+        public override void DoDefaultAction() => _owner.PerformClick();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
