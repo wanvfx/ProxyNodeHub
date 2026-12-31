@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace ProxyNodeHub;
 
-public sealed record TelegramSourceResult(List<string> Nodes, List<string> Errors);
+public sealed record TelegramSourceResult(List<string> Nodes, List<string> Errors, List<string> Links);
 
 /// <summary>Optional public Telegram channel connector. Disabled unless explicitly invoked.</summary>
 public sealed class TelegramSourceClient : IDisposable
@@ -13,9 +13,19 @@ public sealed class TelegramSourceClient : IDisposable
     private static readonly Regex NodeUri = new(
         @"(?i)(?:vmess|vless|trojan|ss|ssr|hy2|hysteria2|hysteria|tuic|anytls)://[^\s""'<>\\`<]+",
         RegexOptions.Compiled);
+    private static readonly Regex UrlPattern = new(@"https?://[^\s""'<>]+", RegexOptions.Compiled);
+    private static readonly string[] ExcludedHosts =
+    {
+        "t.me", "telegram.me", "telegram.org", "youtube.com", "youtu.be", "twitter.com", "x.com",
+        "github.com", "raw.githubusercontent.com", "gitlab.com"
+    };
+    private static readonly string[] ExcludedExtensions =
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".mp4", ".css", ".js"
+    };
     private readonly HttpClient http;
     private readonly ConcurrentDictionary<string, CacheEntry> cache = new(StringComparer.OrdinalIgnoreCase);
-    private sealed record CacheEntry(List<string> Nodes, string? ETag, DateTimeOffset CachedAt);
+    private sealed record CacheEntry(List<string> Nodes, List<string> Links, string? ETag, DateTimeOffset CachedAt);
     private readonly SemaphoreSlim pace = new(1, 1);
     private DateTimeOffset nextRequestAt = DateTimeOffset.MinValue;
     private const int MaxCacheChannels = 64;
@@ -47,6 +57,7 @@ public sealed class TelegramSourceClient : IDisposable
 
         var nodes = new ConcurrentBag<string>();
         var errors = new ConcurrentBag<string>();
+        var links = new ConcurrentBag<string>();
         using var limit = new SemaphoreSlim(2, 2);
         await Task.WhenAll(names.Select(async channel =>
         {
@@ -56,6 +67,7 @@ public sealed class TelegramSourceClient : IDisposable
                 if (cache.TryGetValue(channel, out var fresh) && DateTimeOffset.UtcNow - fresh.CachedAt < TimeSpan.FromMinutes(10))
                 {
                     foreach (var node in fresh.Nodes) nodes.Add(node);
+                    foreach (var link in fresh.Links) links.Add(link);
                     return;
                 }
                 using var request = new HttpRequestMessage(HttpMethod.Get, $"https://t.me/s/{channel}");
@@ -67,6 +79,7 @@ public sealed class TelegramSourceClient : IDisposable
                 {
                     cache[channel] = cached with { CachedAt = DateTimeOffset.UtcNow };
                     foreach (var node in cached.Nodes) nodes.Add(node);
+                    foreach (var link in cached.Links) links.Add(link);
                     return;
                 }
                 if (response.StatusCode == HttpStatusCode.NotFound)
@@ -77,8 +90,10 @@ public sealed class TelegramSourceClient : IDisposable
                 response.EnsureSuccessStatusCode();
                 var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(ct));
                 var parsed = Parse(html);
-                cache[channel] = new CacheEntry(parsed, response.Headers.ETag?.ToString(), DateTimeOffset.UtcNow);
+                var parsedLinks = ParseLinks(html);
+                cache[channel] = new CacheEntry(parsed, parsedLinks, response.Headers.ETag?.ToString(), DateTimeOffset.UtcNow);
                 foreach (var node in parsed) nodes.Add(node);
+                foreach (var link in parsedLinks) links.Add(link);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (HttpRequestException ex)
@@ -94,7 +109,13 @@ public sealed class TelegramSourceClient : IDisposable
             var fingerprint = NodeFingerprint.Create(node);
             if (fingerprint is not null && unique.Count < 10_000) unique[fingerprint] = node;
         }
-        return new TelegramSourceResult(unique.Values.ToList(), errors.ToList());
+        var uniqueLinks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var link in links)
+        {
+            if (uniqueLinks.Count >= 2_000) break;
+            uniqueLinks.TryAdd(link, link);
+        }
+        return new TelegramSourceResult(unique.Values.ToList(), errors.ToList(), uniqueLinks.Values.ToList());
     }
 
     private static List<string> Parse(string html)
@@ -104,6 +125,29 @@ public sealed class TelegramSourceClient : IDisposable
         {
             var line = match.Value.TrimEnd('.', ',', ';', ')', ']', '}');
             if (line.Length > 12 && NodeParser.CountNodes(line) == 1) result.Add(line);
+        }
+        return result;
+    }
+
+    /// <summary>从频道页面提取可能作为订阅来源的 http(s) 链接（排除社交、图片与代码托管链接）。</summary>
+    public static List<string> ParseLinks(string html)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrEmpty(html)) return result;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match match in UrlPattern.Matches(html))
+        {
+            var url = match.Value.TrimEnd('.', ',', ';', ')', ']', '}', '"');
+            if (url.Length is < 12 or > 400) continue;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) continue;
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) continue;
+            var host = uri.Host.ToLowerInvariant();
+            if (ExcludedHosts.Any(h => host == h || host.EndsWith("." + h))) continue;
+            var path = uri.AbsolutePath.ToLowerInvariant();
+            if (ExcludedExtensions.Any(ext => path.EndsWith(ext))) continue;
+            if (!seen.Add(url)) continue;
+            if (result.Count >= 500) break;
+            result.Add(url);
         }
         return result;
     }

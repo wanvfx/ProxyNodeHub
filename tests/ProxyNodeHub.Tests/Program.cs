@@ -438,6 +438,39 @@ try
         IpIntel.Evaluate("IP 风险 23%", "Chinanet").CategoryText == "家宽",
         "IpIntel parses fraud score and classifies residential vs datacenter");
     {
+        var poolDir = Path.Combine(root, "airport-pool");
+        var pool = new AirportPoolStore(poolDir);
+        var t0 = DateTimeOffset.UtcNow;
+        pool.AddOrUpdate("https://sub.example/a#frag", "telegram", t0);
+        pool.AddOrUpdate("https://sub.example/a", "telegram", t0.AddMinutes(1));
+        pool.AddOrUpdate("ftp://bad.example/x", "telegram", t0);
+        Check(pool.Count == 1 && pool.Entries[0].Url == "https://sub.example/a" &&
+            pool.Entries[0].LastSeenAt == t0.AddMinutes(1),
+            "Airport pool deduplicates normalized URLs and ignores non-http");
+        pool.MarkChecked("https://sub.example/a", false, 0, t0.AddMinutes(2));
+        var invalidEntry = pool.Entries[0];
+        Check(invalidEntry.Status == "invalid" && invalidEntry.FailCount == 1 &&
+            invalidEntry.CooldownUntil == t0.AddMinutes(2).AddDays(14),
+            "Invalid source enters a 14-day cooldown");
+        Check(pool.PickCandidates(t0.AddMinutes(3)).Count == 0 && pool.PickCandidates(t0.AddDays(15)).Count == 1,
+            "Cooldown hides candidates until expiry");
+        pool.MarkChecked("https://sub.example/a", true, 42, t0.AddDays(15));
+        Check(pool.Entries[0].Status == "valid" && pool.Entries[0].NodeCount == 42 &&
+            pool.Entries[0].CooldownUntil is null,
+            "Valid check clears cooldown and records node count");
+        pool.Save(t0.AddDays(15));
+        var poolReloaded = new AirportPoolStore(poolDir);
+        Check(poolReloaded.Count == 1 && poolReloaded.Entries[0].Status == "valid" && poolReloaded.Entries[0].NodeCount == 42,
+            "Airport pool persists to disk");
+    }
+    {
+        var poolLinks = TelegramSourceClient.ParseLinks(
+            "<a href=\"https://sub.example/api/v1/sub?token=abc\">sub</a> " +
+            "<a href=\"https://t.me/other\">tg</a> <img src=\"https://cdn.example/a.png\">");
+        Check(poolLinks.Count == 1 && poolLinks[0] == "https://sub.example/api/v1/sub?token=abc",
+            "Telegram ParseLinks keeps subscription links and drops telegram/images");
+    }
+    {
         var explainRepo = new RepoInfo
         {
             CommitsLast7Days = 9, DistinctActiveDays = 6, DaysInactive = 0,

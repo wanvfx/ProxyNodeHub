@@ -11,7 +11,7 @@ public static class OutputManifest
     public const string Schema = "proxynodehub.manifest.v1";
 
     public static string Build(DiscoverySnapshot snapshot, string format, bool telegramEnabled,
-        int telegramNodes, int telegramErrors)
+        int telegramNodes, int telegramErrors, int airportPoolCount = 0)
     {
         var manifest = new
         {
@@ -26,6 +26,7 @@ public static class OutputManifest
                 new { name = "run.json", kind = "run-status", count = 1, included = true },
                 new { name = "telegram-nodes.txt", kind = "controlled-nodes", count = telegramNodes, included = telegramEnabled },
                 new { name = "telegram-status.json", kind = "telegram-status", count = telegramErrors, included = telegramEnabled }
+                , new { name = "airport-pool.json", kind = "airport-pool", count = airportPoolCount, included = true }
             },
             groups = new
             {

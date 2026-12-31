@@ -55,6 +55,7 @@ DiscoverySnapshot? snapshot = null;
 string? error = null;
 var telegramNodes = 0;
 var telegramErrors = 0;
+var telegramLinks = new List<string>();
 
 try
 {
@@ -73,13 +74,14 @@ try
         var result = await telegram.FetchAsync(channels, ct);
         telegramNodes = result.Nodes.Count;
         telegramErrors = result.Errors.Count;
+        telegramLinks.AddRange(result.Links);
         AtomicFile.Write(Path.Combine(outputDir, "telegram-nodes.txt"), string.Join('\n', result.Nodes) + "\n");
         AtomicFile.Write(Path.Combine(outputDir, "telegram-status.json"), JsonSerializer.Serialize(new
         {
             nodes = result.Nodes.Count,
             errors = result.Errors
         }, new JsonSerializerOptions { WriteIndented = true }));
-        Log($"Telegram 频道节点: {telegramNodes} 个，失败频道: {telegramErrors} 个。");
+        Log($"Telegram 频道节点: {telegramNodes} 个，订阅链接: {telegramLinks.Count} 个，失败频道: {telegramErrors} 个。");
     }
     if (recheck.Length > 0)
     {
@@ -107,8 +109,22 @@ try
         AtomicFile.Write(Path.Combine(outputDir, "result.json"), JsonSerializer.Serialize(snapshot,
             new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
     // 机读索引：列出本轮产物、仓库分级与来源归属，便于下游工具直接消费
+    // 机场池：把本轮发现的订阅与 Telegram 频道链接自动汇入候选池（去重、冷却、容量上限由 AirportPoolStore 负责）
+    var pool = new AirportPoolStore(stateDir);
+    var poolNow = DateTimeOffset.UtcNow;
+    pool.SyncFromSubscriptions(snapshot.Subscriptions, "github", poolNow);
+    if (telegramLinks.Count > 0) pool.SyncFromSubscriptions(telegramLinks, "telegram", poolNow);
+    pool.Save(poolNow);
+    AtomicFile.Write(Path.Combine(outputDir, "airport-pool.json"), JsonSerializer.Serialize(new
+    {
+        schema = "proxynodehub.airportpool.v1",
+        savedAt = poolNow,
+        total = pool.Count,
+        candidates = pool.PickCandidates(poolNow).Count,
+        entries = pool.Entries
+    }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
     AtomicFile.Write(Path.Combine(outputDir, "manifest.json"),
-        OutputManifest.Build(snapshot, format, telegramEnabled, telegramNodes, telegramErrors));
+        OutputManifest.Build(snapshot, format, telegramEnabled, telegramNodes, telegramErrors, pool.Count));
 }
 catch (OperationCanceledException)
 {
@@ -183,5 +199,6 @@ static void PrintUsage()
           telegram-status.json   Telegram channel status when enabled
           run.json                 Run status and counts
           manifest.json            Machine-readable index of outputs and repositories
+          airport-pool.json        Auto-discovered subscription pool with cooldowns
         """);
 }

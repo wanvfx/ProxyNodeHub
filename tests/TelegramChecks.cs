@@ -15,6 +15,7 @@ public static class TelegramChecks
             vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#one
             trojan://password@example.org:443#two
             vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#duplicate
+            <a href="https://sub.example/sub.txt">sub</a>
             </body></html>
             """;
         var requests = 0;
@@ -27,6 +28,8 @@ public static class TelegramChecks
         }));
         var first = await client.FetchAsync(["fixture_channel"], CancellationToken.None);
         Check(first.Nodes.Count == 2 && first.Errors.Count == 0, "Telegram nodes are parsed and deduplicated");
+        Check(first.Links.Count == 1 && first.Links[0] == "https://sub.example/sub.txt",
+            "Telegram channel links are extracted as subscription candidates");
         var second = await client.FetchAsync(["fixture_channel"], CancellationToken.None);
         Check(second.Nodes.Count == 2 && requests == 1, "Telegram cache avoids repeated channel requests");
 
