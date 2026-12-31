@@ -57,6 +57,7 @@ internal static class Program
             "Desktop source health text mapping");
         CheckLogStoreCleanup(root);
         CheckSearchHistoryConcurrency(root);
+        CheckSpeedTestStoreConcurrency(root);
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally
@@ -86,6 +87,40 @@ internal static class Program
             "Unknown keys and comments survive session generation");
         Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
             "Managed string list replacement");
+    }
+
+    private static void CheckSpeedTestStoreConcurrency(string root)
+    {
+        var path = Path.Combine(root, "speed-stats.json");
+        SpeedTestStore.PathOverride = path;
+        try
+        {
+            SpeedTestStore.Clear();
+            var failures = 0;
+            Parallel.For(0, 40, i =>
+            {
+                try
+                {
+                    SpeedTestStore.ApplyRounds(
+                    [
+                        new SpeedTestStore.RepoRound { FullName = $"fixture/repo-{i}", Total = 10, Alive = 8, Pass = 5, AvgKbps = 1024, BestKbps = 2048 }
+                    ]);
+                    _ = SpeedTestStore.Get($"fixture/repo-{i}");
+                    _ = SpeedTestStore.All.Count();
+                    _ = SpeedTestStore.SortScore($"fixture/repo-{i}");
+                }
+                catch { Interlocked.Increment(ref failures); }
+            });
+            Check(failures == 0, "Concurrent speed-test store access does not throw");
+            Check(SpeedTestStore.All.Count() == 40 && SpeedTestStore.Get("fixture/repo-0")?.PassNodes == 5,
+                "Concurrent speed-test store writes keep all entries");
+            SpeedTestStore.Clear();
+        }
+        finally
+        {
+            SpeedTestStore.PathOverride = null;
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
     }
 
     private static void CheckSearchHistoryConcurrency(string root)

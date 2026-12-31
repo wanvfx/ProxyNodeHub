@@ -74,51 +74,67 @@ public static class SpeedTestStore
 
     private const string FileName = "speed_stats.json";
 
+    /// <summary>测试用路径覆盖；为空时使用默认 AppData 路径。</summary>
+    internal static string? PathOverride;
+
     private static string Path_
     {
         get
         {
+            if (!string.IsNullOrEmpty(PathOverride)) return PathOverride;
             // 固定路径（不含版本号），避免升级版本导致测速统计丢失。
             try { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProxyNodeHub", FileName); }
             catch { return System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ProxyNodeHub", FileName); }
         }
     }
 
+    private static readonly object _gate = new();
     private static Dictionary<string, SpeedStat> _stats = new(StringComparer.OrdinalIgnoreCase);
     private static bool _loaded;
 
-    public static IEnumerable<SpeedStat> All => _stats.Values;
+    public static IEnumerable<SpeedStat> All
+    {
+        get { lock (_gate) return _stats.Values.ToArray(); }
+    }
 
     public static SpeedStat? Get(string fullName)
-        => _stats.TryGetValue(fullName, out var s) ? s : null;
+    {
+        lock (_gate) return _stats.TryGetValue(fullName, out var s) ? s : null;
+    }
 
     public static void Load()
     {
-        if (_loaded) return;
-        _loaded = true;
-        try
+        lock (_gate)
         {
-            if (!File.Exists(Path_)) return;
-            var list = JsonSerializer.Deserialize(
-                File.ReadAllText(Path_), AppJsonContext.Default.SpeedStatList) ?? new List<SpeedStat>();
-            _stats = new Dictionary<string, SpeedStat>(StringComparer.OrdinalIgnoreCase);
-            foreach (var s in list)
-                if (!string.IsNullOrEmpty(s.FullName)) _stats[s.FullName] = s;
+            if (_loaded) return;
+            _loaded = true;
+            try
+            {
+                if (!File.Exists(Path_)) return;
+                var list = JsonSerializer.Deserialize(
+                    File.ReadAllText(Path_), AppJsonContext.Default.SpeedStatList) ?? new List<SpeedStat>();
+                _stats = new Dictionary<string, SpeedStat>(StringComparer.OrdinalIgnoreCase);
+                foreach (var s in list)
+                    if (!string.IsNullOrEmpty(s.FullName)) _stats[s.FullName] = s;
+            }
+            catch { _stats = new(StringComparer.OrdinalIgnoreCase); }
         }
-        catch { _stats = new(StringComparer.OrdinalIgnoreCase); }
     }
 
     public static void Save()
     {
-        try
+        lock (_gate)
         {
-            AtomicFile.Write(Path_,
-                JsonSerializer.Serialize(_stats.Values.ToList(), AppJsonContext.Default.SpeedStatList));
-        }
-        catch
-        {
-            // 统计写入失败不中断测速流程（降权统计非关键数据）。
-            // .tmp 残留已由 AtomicFile 清理。
+            try
+            {
+                AtomicFile.Write(Path_,
+                    JsonSerializer.Serialize(_stats.Values.ToList(), AppJsonContext.Default.SpeedStatList));
+            }
+            catch
+            {
+                // 统计写入失败不中断测速流程（降权统计非关键数据）。
+                // .tmp 残留已由 AtomicFile 清理。
+            }
         }
     }
 
@@ -148,73 +164,85 @@ public static class SpeedTestStore
     /// </summary>
     public static int ApplyRounds(IEnumerable<RepoRound> rounds)
     {
-        Load();
-        int changed = 0;
-        var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var r in rounds)
+        lock (_gate)
         {
-            if (string.IsNullOrEmpty(r.FullName)) continue;
-            touched.Add(r.FullName);
+            Load();
+            int changed = 0;
+            var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            if (!_stats.TryGetValue(r.FullName, out var s))
+            foreach (var r in rounds)
             {
-                s = new SpeedStat { FullName = r.FullName };
-                _stats[r.FullName] = s;
+                if (string.IsNullOrEmpty(r.FullName)) continue;
+                touched.Add(r.FullName);
+
+                if (!_stats.TryGetValue(r.FullName, out var s))
+                {
+                    s = new SpeedStat { FullName = r.FullName };
+                    _stats[r.FullName] = s;
+                }
+
+                s.TestedAt = DateTime.Now;
+                s.TotalNodes = r.Total;
+                s.AliveNodes = r.Alive;
+                s.PassNodes = r.Pass;
+                s.AvgSpeedKbps = r.AvgKbps;
+                s.BestSpeedKbps = r.BestKbps;
+                s.Score = ComputeScore(r.Total, r.Pass, r.AvgKbps);
+
+                if (r.Pass == 0)
+                {
+                    s.ZeroRounds++;
+                    if (s.ZeroRounds >= DemoteAfterRounds) s.Demoted = true;
+                }
+                else
+                {
+                    s.ZeroRounds = 0;
+                    s.Demoted = false;      // 恢复可用就解除降权
+                }
+                changed++;
             }
 
-            s.TestedAt = DateTime.Now;
-            s.TotalNodes = r.Total;
-            s.AliveNodes = r.Alive;
-            s.PassNodes = r.Pass;
-            s.AvgSpeedKbps = r.AvgKbps;
-            s.BestSpeedKbps = r.BestKbps;
-            s.Score = ComputeScore(r.Total, r.Pass, r.AvgKbps);
+            // 未出现的仓库：不涨分数，但若已降权则保持；未降权的不累加
+            // （累加会让「只是这次没搜到」的仓库被误杀）
 
-            if (r.Pass == 0)
-            {
-                s.ZeroRounds++;
-                if (s.ZeroRounds >= DemoteAfterRounds) s.Demoted = true;
-            }
-            else
-            {
-                s.ZeroRounds = 0;
-                s.Demoted = false;      // 恢复可用就解除降权
-            }
-            changed++;
+            Save();
+            return changed;
         }
-
-        // 未出现的仓库：不涨分数，但若已降权则保持；未降权的不累加
-        // （累加会让「只是这次没搜到」的仓库被误杀）
-
-        Save();
-        return changed;
     }
 
     /// <summary>解除某个仓库的降权（用户手动操作）。</summary>
     public static void Undemote(string fullName)
     {
-        Load();
-        if (_stats.TryGetValue(fullName, out var s))
+        lock (_gate)
         {
-            s.ZeroRounds = 0;
-            s.Demoted = false;
-            Save();
+            Load();
+            if (_stats.TryGetValue(fullName, out var s))
+            {
+                s.ZeroRounds = 0;
+                s.Demoted = false;
+                Save();
+            }
         }
     }
 
     public static void UndemoteAll()
     {
-        Load();
-        foreach (var s in _stats.Values) { s.ZeroRounds = 0; s.Demoted = false; }
-        Save();
+        lock (_gate)
+        {
+            Load();
+            foreach (var s in _stats.Values) { s.ZeroRounds = 0; s.Demoted = false; }
+            Save();
+        }
     }
 
     public static void Clear()
     {
-        _stats = new(StringComparer.OrdinalIgnoreCase);
-        _loaded = true;
-        try { if (File.Exists(Path_)) File.Delete(Path_); } catch { }
+        lock (_gate)
+        {
+            _stats = new(StringComparer.OrdinalIgnoreCase);
+            _loaded = true;
+            try { if (File.Exists(Path_)) File.Delete(Path_); } catch { }
+        }
     }
 
     // ══════════════════ 排序辅助 ══════════════════
