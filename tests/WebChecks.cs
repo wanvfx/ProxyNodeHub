@@ -44,6 +44,54 @@ public static class WebChecks
             store = new StateStore(directory, defaults);
             Check(store.State.Settings == settings, "Saved settings survive restart and invalid updates");
 
+            // ── manifest.json 机读索引 ──
+            {
+                var mAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+                var validRepo = new RepoInfo
+                {
+                    FullName = "fixture/valid", Score = 77, TotalNodes = 12, SourceStatus = "valid",
+                    Links = [new SubscriptionLink { Name = "sub", Url = "https://example.test/sub", Type = "URI", NodeCount = 12 }]
+                };
+                var invalidRepo = new RepoInfo { FullName = "fixture/invalid", SourceStatus = "invalid" };
+                var unknownRepo = new RepoInfo { FullName = "fixture/unknown", SourceStatus = "unknown" };
+                var mSnap = new DiscoverySnapshot(mAt, [validRepo, invalidRepo, unknownRepo], ["u1", "u2"]);
+                var mJson = OutputManifest.Build(mSnap, "json", true, 4, 2);
+                using var mDoc = JsonDocument.Parse(mJson);
+                var mRoot = mDoc.RootElement;
+                Check(mRoot.GetProperty("schema").GetString() == OutputManifest.Schema &&
+                    mRoot.GetProperty("repositories").GetInt32() == 3 &&
+                    mRoot.GetProperty("subscriptions").GetInt32() == 2 &&
+                    mRoot.GetProperty("generatedAt").GetDateTimeOffset() == mAt,
+                    "Manifest reports schema, counts and timestamp");
+                var files = mRoot.GetProperty("files").EnumerateArray()
+                    .ToDictionary(f => f.GetProperty("name").GetString()!, f => f);
+                Check(files["subscriptions.txt"].GetProperty("included").GetBoolean() &&
+                    files["subscriptions.txt"].GetProperty("count").GetInt32() == 2 &&
+                    files["result.json"].GetProperty("included").GetBoolean() &&
+                    files["telegram-nodes.txt"].GetProperty("included").GetBoolean() &&
+                    files["telegram-nodes.txt"].GetProperty("count").GetInt32() == 4 &&
+                    files["telegram-status.json"].GetProperty("count").GetInt32() == 2,
+                    "Manifest file list marks included outputs and counts");
+                var groups = mRoot.GetProperty("groups");
+                Check(groups.GetProperty("valid").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/valid"]) &&
+                    groups.GetProperty("invalid").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/invalid"]) &&
+                    groups.GetProperty("unknown").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/unknown"]),
+                    "Manifest groups repositories by source status");
+                var index = mRoot.GetProperty("repositoryIndex").EnumerateArray()
+                    .First(e => e.GetProperty("fullName").GetString() == "fixture/valid");
+                Check(index.GetProperty("score").GetInt32() == 77 && index.GetProperty("totalNodes").GetInt32() == 12 &&
+                    index.GetProperty("links").GetInt32() == 1 &&
+                    index.GetProperty("subscriptions")[0].GetProperty("url").GetString() == "https://example.test/sub",
+                    "Manifest repository index carries score, nodes and subscriptions");
+                using var txtDoc = JsonDocument.Parse(OutputManifest.Build(mSnap, "txt", false, 0, 0));
+                var txtFiles = txtDoc.RootElement.GetProperty("files").EnumerateArray()
+                    .ToDictionary(f => f.GetProperty("name").GetString()!, f => f);
+                Check(!txtFiles["result.json"].GetProperty("included").GetBoolean() &&
+                    !txtFiles["telegram-nodes.txt"].GetProperty("included").GetBoolean() &&
+                    !txtFiles["telegram-status.json"].GetProperty("included").GetBoolean(),
+                    "Manifest marks optional outputs as excluded");
+            }
+
             var at = DateTimeOffset.UtcNow.AddMinutes(-10);
             const string url = "https://raw.githubusercontent.com/fixture/repo/main/sub.txt";
             var repo = new RepoInfo { FullName = "fixture/repo", Branch = "main", TotalNodes = 2,

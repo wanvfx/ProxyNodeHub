@@ -106,6 +106,9 @@ try
     if (format == "json")
         AtomicFile.Write(Path.Combine(outputDir, "result.json"), JsonSerializer.Serialize(snapshot,
             new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
+    // 机读索引：列出本轮产物、仓库分级与来源归属，便于下游工具直接消费
+    AtomicFile.Write(Path.Combine(outputDir, "manifest.json"),
+        OutputManifest.Build(snapshot, format, telegramEnabled, telegramNodes, telegramErrors));
 }
 catch (OperationCanceledException)
 {
@@ -179,5 +182,6 @@ static void PrintUsage()
           telegram-nodes.txt     Controlled Telegram node output when enabled
           telegram-status.json   Telegram channel status when enabled
           run.json                 Run status and counts
+          manifest.json            Machine-readable index of outputs and repositories
         """);
 }
