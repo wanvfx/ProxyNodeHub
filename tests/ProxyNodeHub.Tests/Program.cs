@@ -471,6 +471,26 @@ try
             "Telegram ParseLinks keeps subscription links and drops telegram/images");
     }
     {
+        // 回环 webhook 不走系统代理：起一个本地 HttpListener，SendAsync(handler:null) 必须能送达
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var hookPort = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{hookPort}/");
+        listener.Start();
+        var receive = listener.GetContextAsync();
+        var sending = HealthNotifier.SendAsync($"http://127.0.0.1:{hookPort}/hook", "{\"probe\":true}", null, CancellationToken.None);
+        var ctx = await receive.WaitAsync(TimeSpan.FromSeconds(10));
+        string receivedBody;
+        using (var reader = new StreamReader(ctx.Request.InputStream)) receivedBody = await reader.ReadToEndAsync();
+        ctx.Response.StatusCode = 200;
+        ctx.Response.Close();
+        Check(await sending && receivedBody.Contains("probe"),
+            "Loopback webhook bypasses system proxy and reaches local listener");
+        listener.Stop();
+    }
+    {
         var explainRepo = new RepoInfo
         {
             CommitsLast7Days = 9, DistinctActiveDays = 6, DaysInactive = 0,

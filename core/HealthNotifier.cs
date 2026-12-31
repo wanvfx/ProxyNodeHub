@@ -81,13 +81,29 @@ public static class HealthNotifier
         try
         {
             using var client = handler is null
-                ? new HttpClient { Timeout = TimeSpan.FromSeconds(10) }
+                ? new HttpClient(CreateHandler(webhookUrl)) { Timeout = TimeSpan.FromSeconds(10) }
                 : new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(10) };
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
             using var response = await client.PostAsync(webhookUrl, content, ct);
             return response.IsSuccessStatusCode;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[HealthNotifier] {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 回环地址（127.0.0.1 / localhost / ::1）的 Webhook 不走系统代理，
+    /// 避免本地通知被代理软件拦截；公网地址仍沿用系统代理设置。
+    /// </summary>
+    private static SocketsHttpHandler CreateHandler(string webhookUrl)
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(10) };
+        if (Uri.TryCreate(webhookUrl, UriKind.Absolute, out var uri) && uri.IsLoopback)
+            handler.UseProxy = false;
+        return handler;
     }
 }
