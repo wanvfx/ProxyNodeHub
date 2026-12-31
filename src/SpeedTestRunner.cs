@@ -198,6 +198,8 @@ public sealed class SpeedTestRunner : IDisposable
     public int Port { get; internal set; }
     public int HistoryPort => _historyServer?.Port ?? 0;
     public string ApiKey { get; internal set; } = "";
+    /// <summary>快照保留回数；由 PrepareAsync 的用户设置更新，SaveRound 按此裁剪。</summary>
+    public int KeepRounds { get; private set; } = 10;
 
     public event Action<string>? OnLog;
 
@@ -255,6 +257,7 @@ public sealed class SpeedTestRunner : IDisposable
     /// </summary>
     public async Task PrepareAsync(List<string> subUrls, bool withHistory, int keepRounds, string exportCountry = "")
     {
+        if (keepRounds > 0) KeepRounds = keepRounds;
         AllocateOnly();
         var yaml = BuildSessionYaml(subUrls, withHistory, keepRounds, exportCountry);
         WriteSessionYaml(yaml);
@@ -469,7 +472,7 @@ public sealed class SpeedTestRunner : IDisposable
             var name = $"round-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.yaml";
             var path = Path.Combine(SpeedTestConfig.HistoryDir, name);
             File.WriteAllText(path, ToClashYaml(snap));
-            PruneSnapshots();
+            PruneSnapshots(KeepRounds);
         }
         catch { }
     }

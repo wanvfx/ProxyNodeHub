@@ -250,6 +250,16 @@ internal static class Program
         var history = runner.BuildHistoryMerged(3);
         Check(history.Contains("pass.example") && !history.Contains("fail.example"),
             "History reinjection only includes passed nodes");
+        await runner.PrepareAsync(["https://example.test/sub"], false, 2);
+        for (var i = 0; i < 3; i++)
+            runner.SaveRound(new SpeedTestSnapshot
+            {
+                CheckedAt = DateTime.Now,
+                SpeedTest = true,
+                Nodes = [new() { BaseName = $"kept-{i}", Type = "vless", Server = $"kept{i}.example", Port = "443", Speed = 1000 }]
+            });
+        Check(runner.ListSnapshots().Count == 2 && runner.KeepRounds == 2,
+            "SaveRound prunes snapshots using the configured keep-rounds");
     }
 
     private static async Task CheckKernelInstallGate()
