@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ProxyNodeHub;
 
@@ -126,7 +127,10 @@ public static class CustomFeatureLibrary
             {
                 PropertyNameCaseInsensitive = true,
                 ReadCommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true
+                AllowTrailingCommas = true,
+                // 文档示例使用 snake_case 字符串枚举（file_pattern / probe_and_count 等），
+                // 同时兼容数字枚举（旧导出的特征码）。
+                Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) }
             };
             var pack = JsonSerializer.Deserialize<FeaturePack>(json, options);
             if (pack == null) return (false, "无法解析 JSON", null);

@@ -582,6 +582,35 @@ try
         }
         finally { CustomFeatureLibrary.OverridePack = null; }
     }
+    {
+        // 特征码导入：文档示例的 snake_case 字符串枚举必须可用（同时兼容数字枚举）
+        var docPack = """
+            {
+              "name": "doc-example",
+              "rules": [
+                { "type": "file_pattern", "action": "probe_and_count", "description": "txt 候选",
+                  "match": { "extensions": [".txt"], "keywords": ["sub"] } },
+                { "type": "exclude_repo", "action": "skip",
+                  "match": { "hasFiles": ["main.go"], "readmeContains": ["panel"] } }
+              ]
+            }
+            """;
+        var (ok, error, pack) = CustomFeatureLibrary.Import(docPack);
+        Check(ok && pack is not null && pack.Rules.Count == 2 &&
+            pack.Rules[0].Type == FeatureRuleType.FilePattern &&
+            pack.Rules[0].Action == FeatureRuleAction.ProbeAndCount &&
+            pack.Rules[1].Type == FeatureRuleType.ExcludeRepo &&
+            pack.Rules[1].Action == FeatureRuleAction.Skip,
+            $"Feature import accepts documented snake_case enum strings: {error}");
+        var numericPack = "{\"name\":\"numeric\",\"rules\":[{\"type\":1,\"action\":1,\"match\":{\"extensions\":[\".txt\"]}}]}";
+        var (okNumeric, errorNumeric, packNumeric) = CustomFeatureLibrary.Import(numericPack);
+        Check(okNumeric && packNumeric is not null &&
+            packNumeric.Rules[0].Type == FeatureRuleType.ContentPattern &&
+            packNumeric.Rules[0].Action == FeatureRuleAction.FollowLinks,
+            $"Feature import keeps numeric enum compatibility: {errorNumeric}");
+        var (okBad, _, _) = CustomFeatureLibrary.Import("{\"name\":\"bad\",\"rules\":[{\"type\":\"not_a_type\",\"action\":\"skip\"}]}");
+        Check(!okBad, "Feature import rejects unknown enum strings");
+    }
     Check(DiscoveryEngine.Queries().Length == 8 && DiscoveryEngine.Queries(extended: true).Length == 16,
         "Shared and extended search query presets");
     Check(DiscoveryEngine.Queries(7, "protocol").Length == 8 &&
