@@ -53,7 +53,11 @@ public static class WebChecks
                     Links = [new SubscriptionLink { Name = "sub", Url = "https://example.test/sub", Type = "URI", NodeCount = 12 }]
                 };
                 var invalidRepo = new RepoInfo { FullName = "fixture/invalid", SourceStatus = "invalid" };
-                var unknownRepo = new RepoInfo { FullName = "fixture/unknown", SourceStatus = "unknown" };
+                var unknownRepo = new RepoInfo
+                {
+                    FullName = "fixture/unknown", SourceStatus = "unknown",
+                    Links = [new SubscriptionLink { Name = "clash", Url = "https://example.test/clash", Type = "Clash", NodeCount = 3 }]
+                };
                 var mSnap = new DiscoverySnapshot(mAt, [validRepo, invalidRepo, unknownRepo], ["u1", "u2"]);
                 var mJson = OutputManifest.Build(mSnap, "json", true, 4, 2);
                 using var mDoc = JsonDocument.Parse(mJson);
@@ -77,6 +81,10 @@ public static class WebChecks
                     groups.GetProperty("invalid").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/invalid"]) &&
                     groups.GetProperty("unknown").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/unknown"]),
                     "Manifest groups repositories by source status");
+                var byType = mRoot.GetProperty("bySubscriptionType");
+                Check(byType.GetProperty("URI").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/valid"]) &&
+                    byType.GetProperty("Clash").EnumerateArray().Select(e => e.GetString()).SequenceEqual(["fixture/unknown"]),
+                    "Manifest buckets repositories by subscription type");
                 var index = mRoot.GetProperty("repositoryIndex").EnumerateArray()
                     .First(e => e.GetProperty("fullName").GetString() == "fixture/valid");
                 Check(index.GetProperty("score").GetInt32() == 77 && index.GetProperty("totalNodes").GetInt32() == 12 &&

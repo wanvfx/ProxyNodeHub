@@ -34,6 +34,11 @@ public static class OutputManifest
                 invalid = snapshot.Repositories.Where(r => r.SourceStatus == "invalid").Select(r => r.FullName).ToArray(),
                 unknown = snapshot.Repositories.Where(r => r.SourceStatus is not ("valid" or "invalid")).Select(r => r.FullName).ToArray()
             },
+            // 按订阅类型分桶（Base64 / Clash / Singbox / URI …），便于下游按客户端格式取源。
+            bySubscriptionType = snapshot.Repositories
+                .SelectMany(r => r.Links.Select(l => new { r.FullName, Type = string.IsNullOrWhiteSpace(l.Type) ? "unknown" : l.Type }))
+                .GroupBy(x => x.Type, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.FullName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()),
             repositoryIndex = snapshot.Repositories.Select(r => new
             {
                 fullName = r.FullName,
