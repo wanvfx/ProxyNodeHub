@@ -14,6 +14,7 @@ public class ExportDialog : Form
     private readonly GitHubService _github;
     private readonly List<RepoInfo> _repos;
     private ModernButton _btnMerge = null!, _btnBack = null!, _btnCopy = null!, _btnExport = null!;
+    private ComboBox _cmbFormat = null!;
 
     public ExportDialog(List<RepoInfo> repos, GitHubService github)
     {
@@ -85,6 +86,17 @@ public class ExportDialog : Form
         _btnMerge = new ModernButton { Text = "⚡ 合并订阅", BaseColor = Theme.Stamp, ForeColor = Theme.Paper, Size = new Size(110, 34) };
         _btnBack = new ModernButton { Text = "↩ 链接列表", Ghost = true, BackColor = Theme.Paper, Size = new Size(100, 34), Enabled = false };
 
+        _cmbFormat = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 140,
+            Location = new Point(12, 18),
+            BackColor = Theme.PaperDeep,
+            ForeColor = Theme.Ink
+        };
+        _cmbFormat.Items.AddRange(["Base64 订阅", "sing-box JSON"]);
+        _cmbFormat.SelectedIndex = 0;
+
         LayoutBottomButtons(btnClose, btnExport);
 
         btnClose.Click += (s, e) => Close();
@@ -126,6 +138,7 @@ public class ExportDialog : Form
         bottom.Controls.Add(_btnCopy);
         bottom.Controls.Add(btnExport);
         bottom.Controls.Add(btnClose);
+        bottom.Controls.Add(_cmbFormat);
 
         Controls.Add(_txt);
         Controls.Add(lblTitle);
@@ -179,9 +192,19 @@ public class ExportDialog : Form
             }
 
             var (plain, b64, total, unique) = NodeParser.MergeNodes(contents);
-            _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
-                        $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
-                        $"# 直接复制下方 Base64 到客户端 (V2RayN / v2rayNG / Shadowrocket):\n\n{b64}";
+            if (_cmbFormat.SelectedIndex == 1)
+            {
+                var json = SingBoxJsonWriter.Build(plain.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
+                            $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
+                            $"# 直接复制下方 sing-box JSON 到客户端:\n\n{json}";
+            }
+            else
+            {
+                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
+                            $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
+                            $"# 直接复制下方 Base64 到客户端 (V2RayN / v2rayNG / Shadowrocket):\n\n{b64}";
+            }
             _txt.SelectionStart = 0;
             _txt.SelectionLength = 0;
             _btnMerge.Text = $"✓ 已合并 {unique} 节点";

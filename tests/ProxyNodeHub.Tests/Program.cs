@@ -395,6 +395,37 @@ try
             "Invalid analysis clears valid-since and lowers survival rate");
     }
     {
+        var sampleUris = new[]
+        {
+            "vless://11111111-1111-1111-1111-111111111111@vless.example:443?security=tls&sni=vless.example&type=ws&path=%2Fws#vless-node",
+            "trojan://secret@trojan.example:443?security=tls&sni=trojan.example#trojan-node",
+            "ss://YWVzLTI1Ni1nY206cGFzcw==@ss.example:8388#ss-node",
+            "hysteria2://pw@hy2.example:443?sni=hy2.example#hy2-node",
+            "not-a-node-uri"
+        };
+        var sbJson = SingBoxJsonWriter.Build(sampleUris);
+        using var doc = JsonDocument.Parse(sbJson);
+        var outbounds = doc.RootElement.GetProperty("outbounds");
+        Check(outbounds.GetArrayLength() == 4, "sing-box writer skips invalid URIs");
+        Check(outbounds[0].GetProperty("type").GetString() == "vless" &&
+            outbounds[0].GetProperty("server").GetString() == "vless.example" &&
+            outbounds[0].GetProperty("server_port").GetInt32() == 443 &&
+            outbounds[0].GetProperty("uuid").GetString() == "11111111-1111-1111-1111-111111111111" &&
+            outbounds[0].GetProperty("transport").GetProperty("type").GetString() == "ws" &&
+            outbounds[0].GetProperty("tls").GetProperty("enabled").GetBoolean(),
+            "sing-box writer emits vless with tls and ws transport");
+        Check(outbounds[1].GetProperty("type").GetString() == "trojan" &&
+            outbounds[1].GetProperty("password").GetString() == "secret",
+            "sing-box writer emits trojan password");
+        Check(outbounds[2].GetProperty("type").GetString() == "shadowsocks" &&
+            outbounds[2].GetProperty("method").GetString() == "aes-256-gcm" &&
+            outbounds[2].GetProperty("password").GetString() == "pass",
+            "sing-box writer decodes shadowsocks base64 credentials");
+        Check(outbounds[3].GetProperty("type").GetString() == "hysteria2" &&
+            outbounds[3].GetProperty("password").GetString() == "pw",
+            "sing-box writer emits hysteria2");
+    }
+    {
         // 自定义特征库：repo_mapping 直接探测指定路径
         CustomFeatureLibrary.OverridePack = new FeaturePack
         {
