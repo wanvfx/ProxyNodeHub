@@ -445,6 +445,18 @@ try
             "ExplainScoreText includes labelled breakdown and total");
     }
     {
+        var resetError = new HttpRequestException("GitHub API HTTP 403.");
+        resetError.Data["RateLimitReset"] = DateTimeOffset.UtcNow.AddMinutes(7);
+        Check(GitHubService.DescribeException(resetError).Contains("分钟后重置"),
+            "Rate-limit errors include the reset wait time");
+        var retryError = new HttpRequestException("GitHub API HTTP 429.");
+        retryError.Data["RetryAfter"] = TimeSpan.FromMinutes(3);
+        Check(GitHubService.DescribeException(retryError).Contains("分钟后可再试"),
+            "Retry-After errors include the retry wait time");
+        Check(GitHubService.DescribeException(new InvalidOperationException("plain")) == "plain",
+            "Other exceptions keep their message");
+    }
+    {
         // 自定义特征库：repo_mapping 直接探测指定路径
         CustomFeatureLibrary.OverridePack = new FeaturePack
         {

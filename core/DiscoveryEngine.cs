@@ -69,11 +69,11 @@ public static class DiscoveryEngine
             {
                 if (attempt < maxRetries && !IsRateLimited(ex))
                 {
-                    Log($"│  ⚠ 提交获取失败 ({ex.Message}), 重试 {attempt + 1}/{maxRetries}...");
+                    Log($"│  ⚠ 提交获取失败 ({GitHubService.DescribeException(ex)}), 重试 {attempt + 1}/{maxRetries}...");
                 }
                 else
                 {
-                    Log($"│  ✗ 提交分析失败: {ex.Message}");
+                    Log($"│  ✗ 提交分析失败: {GitHubService.DescribeException(ex)}");
                     repo.CommitsLast7Days = 0;
                     repo.ProcessingType = "分析失败";
                     repo.CommitsAnalyzed = true;
@@ -123,11 +123,11 @@ public static class DiscoveryEngine
             {
                 if (attempt < maxRetries && !IsRateLimited(ex))
                 {
-                    Log($"│  ⚠ 链接获取失败 ({ex.Message}), 重试 {attempt + 1}/{maxRetries}...");
+                    Log($"│  ⚠ 链接获取失败 ({GitHubService.DescribeException(ex)}), 重试 {attempt + 1}/{maxRetries}...");
                 }
                 else
                 {
-                    Log($"│  ✗ 链接分析失败: {ex.Message}");
+                    Log($"│  ✗ 链接分析失败: {GitHubService.DescribeException(ex)}");
                     repo.Links = new List<SubscriptionLink>();
                     repo.TotalNodes = 0;
                     if (IsRateLimited(ex)) break;

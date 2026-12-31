@@ -1904,7 +1904,7 @@ public class MainForm : Form
         try { await AnalyzeSingleRepo(repo, CancellationToken.None); }
         catch (Exception ex)
         {
-            Log($"重新检查失败: {ex.Message}");
+            Log($"重新检查失败: {GitHubService.DescribeException(ex)}");
             ShowToast("重新检查失败 · 打开日志查看详情");
             return;
         }
@@ -2375,7 +2375,7 @@ public class MainForm : Form
         }
         catch (Exception ex)
         {
-            Log($"错误: {ex.Message}");
+            Log($"错误: {GitHubService.DescribeException(ex)}");
             ShowToast("发生错误 · 打开日志查看详情");
         }
 

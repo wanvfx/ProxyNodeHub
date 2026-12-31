@@ -453,4 +453,23 @@ public class GitHubService : IDisposable
 
     public Task<string?> GetRawFileAsync(string fullName, string path, string branch = "main", CancellationToken ct = default) =>
         GetUrlAsync(RawUrl(fullName, path, branch), ct);
+
+    /// <summary>把异常转成可读信息：限流/配额错误附带等待时间。</summary>
+    public static string DescribeException(Exception ex)
+    {
+        if (ex is HttpRequestException http)
+        {
+            var message = http.Message;
+            if (http.Data["RateLimitReset"] is DateTimeOffset reset)
+            {
+                var wait = reset - DateTimeOffset.UtcNow;
+                if (wait > TimeSpan.Zero)
+                    return $"{message}（配额约 {Math.Ceiling(wait.TotalMinutes):F0} 分钟后重置）";
+            }
+            if (http.Data["RetryAfter"] is TimeSpan retry && retry > TimeSpan.Zero)
+                return $"{message}（请约 {Math.Ceiling(retry.TotalMinutes):F0} 分钟后可再试）";
+            return message;
+        }
+        return ex.Message;
+    }
 }
