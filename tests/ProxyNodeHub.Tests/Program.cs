@@ -287,6 +287,24 @@ try
             "Expired cache revalidates with If-None-Match");
     }
     finally { GitHubService.DownloadCacheTtl = previousCacheTtl; }
+    {
+        var evictCalls = 0;
+        using var many = new GitHubService(restrictPublicSources: true,
+            apiHandler: new StubHandler((_, _) => throw new Exception("No API request expected")),
+            rawHandler: new StubHandler((_, _) =>
+            {
+                Interlocked.Increment(ref evictCalls);
+                return Reply(node);
+            }));
+        var urls = Enumerable.Range(0, 300)
+            .Select(i => $"https://raw.githubusercontent.com/fixture/cache{i}/main/sub.txt").ToArray();
+        foreach (var u in urls) await many.GetUrlAsync(u);
+        var afterFill = evictCalls;
+        Check(await many.GetUrlAsync(urls[^1]) == node && evictCalls == afterFill,
+            "Cache eviction keeps the most recent entries instead of clearing the whole cache");
+        Check(await many.GetUrlAsync(urls[0]) == node && evictCalls == afterFill + 1,
+            "Cache eviction drops the oldest entries");
+    }
     foreach (var status in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden })
     {
         using var denied = new GitHubService(apiHandler: new StubHandler((_, _) => Reply("{}", status)),
