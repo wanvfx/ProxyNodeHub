@@ -82,7 +82,7 @@ jobs:
           $tag = "${{ github.ref_name }}"
           if (-not $tag.StartsWith('v')) { throw "Release tag must start with v: $tag" }
           $title = "ProxyNodeHub $tag"
-          $notes = @(
+          $assetNotes = @(
             '## ProxyNodeHub',
             '',
             '### 资产',
@@ -96,6 +96,16 @@ jobs:
             'Get-FileHash <file> -Algorithm SHA256',
             '```'
           ) -join "`n"
+          # 更新介绍：从 CHANGELOG.md 取当前版本条目（## [x.y.z] 段）
+          $changelog = ''
+          if (Test-Path CHANGELOG.md) {
+            $changelogText = Get-Content CHANGELOG.md -Raw -Encoding UTF8
+            $version = $tag.TrimStart('v')
+            $pattern = "(?ms)^## \[" + [regex]::Escape($version) + "\][^\r\n]*\r?\n(.*?)(?=^## |\z)"
+            $m = [regex]::Match($changelogText, $pattern)
+            if ($m.Success) { $changelog = $m.Groups[1].Value.Trim() }
+          }
+          if ($changelog) { $notes = "## 更新介绍`n`n$changelog`n`n$assetNotes" } else { $notes = $assetNotes }
           $existing = gh release view $tag --json name 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --verify-tag --title $title --notes $notes
