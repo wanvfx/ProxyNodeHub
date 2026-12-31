@@ -55,6 +55,17 @@ internal static class Program
         Check(MainForm.HealthText(new RepoInfo { SourceStatus = "invalid" }) == "● 失效" &&
             MainForm.HealthText(new RepoInfo { SourceStatus = "unknown" }) == "● 未知",
             "Desktop source health text mapping");
+        var survivalRepo = new RepoInfo
+        {
+            SourceStatus = "valid", SourceChecks = 4, SourceValidChecks = 3,
+            SourceValidSince = DateTimeOffset.UtcNow.AddDays(-2).AddMinutes(-5)
+        };
+        Check(MainForm.SourceSurvivalText(survivalRepo).Contains("连续有效 2 天") &&
+            MainForm.SourceSurvivalText(survivalRepo).Contains("存活率 75%") &&
+            MainForm.SourceSurvivalText(survivalRepo).Contains("3/4"),
+            "Desktop source survival tooltip shows uptime, rate and counts");
+        Check(MainForm.SourceSurvivalText(new RepoInfo()).Contains("尚无存活统计"),
+            "Desktop source survival tooltip handles untracked repos");
         CheckLogStoreCleanup(root);
         CheckSearchHistoryConcurrency(root);
         CheckSpeedTestStoreConcurrency(root);

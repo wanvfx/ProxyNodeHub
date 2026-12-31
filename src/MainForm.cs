@@ -2130,6 +2130,7 @@ public class MainForm : Form
 
         var seen = new HashSet<string>();
         var found = new List<RepoInfo>();
+        var previousRepos = _allRepos.ToDictionary(r => r.FullName, StringComparer.OrdinalIgnoreCase);
         _allRepos = found;   // 流式: 立即接管数据源
         ApplyFilters();
 
@@ -2212,6 +2213,17 @@ public class MainForm : Form
                         (skippedOld > 0 ? $" 跳过 {skippedOld} 超60天未更新" : ""));
                     ApplyFilters();
                     await Task.Delay(400, ct);
+                }
+            }
+
+            // 继承上一轮缓存里的来源存活统计，避免每轮重新计数
+            foreach (var repo in found)
+            {
+                if (previousRepos.TryGetValue(repo.FullName, out var prev))
+                {
+                    repo.SourceValidSince = prev.SourceValidSince;
+                    repo.SourceChecks = prev.SourceChecks;
+                    repo.SourceValidChecks = prev.SourceValidChecks;
                 }
             }
 
@@ -2435,6 +2447,13 @@ public class MainForm : Form
     internal static string HealthText(RepoInfo repo) => repo.SourceStatus == "valid" ? "● 有效" :
         repo.SourceStatus == "invalid" ? "● 失效" : "● 未知";
 
+    /// <summary>来源存活统计文本（健康列悬浮提示）。</summary>
+    internal static string SourceSurvivalText(RepoInfo repo)
+    {
+        if (repo.SourceChecks <= 0) return "尚无存活统计";
+        return $"连续有效 {repo.SourceUptimeDays} 天 · 存活率 {repo.SourceSurvivalRate * 100:F0}%（{repo.SourceValidChecks}/{repo.SourceChecks}）";
+    }
+
     /// <summary>
     /// 表格行值，顺序必须与 SetupGridColumns 的列定义一致：
     /// Repo, Stars, LastPush, Status, Health, Commits, Age, Processing, Score, Nodes, Links, Usable, AvgSpeed。
@@ -2532,6 +2551,7 @@ public class MainForm : Form
             {
                 var st = SpeedTestStore.Get(r.FullName);
                 var rowIdx = _dgv.Rows.Add(BuildRowValues(r, st));
+                _dgv.Rows[rowIdx].Cells["Health"]!.ToolTipText = SourceSurvivalText(r);
 
                 if (st != null)
                 {

@@ -140,11 +140,14 @@ public static class DiscoveryEngine
         var sourceValid = subscriptionsSucceeded && hasValidNode;
         var sourceInvalid = subscriptionsSucceeded && !hasValidNode;
         repo.SourceStatus = sourceValid ? "valid" : sourceInvalid ? "invalid" : "unknown";
+        repo.SourceChecks = Math.Max(0, repo.SourceChecks) + 1;
         if (sourceValid)
         {
             repo.LastSourceSuccessAt = DateTimeOffset.UtcNow;
             repo.SourceConsecutiveFailures = 0;
             repo.SourceFailureReason = "";
+            repo.SourceValidChecks = Math.Max(0, repo.SourceValidChecks) + 1;
+            repo.SourceValidSince ??= DateTimeOffset.UtcNow;
         }
         else
         {
@@ -152,6 +155,7 @@ public static class DiscoveryEngine
             repo.SourceConsecutiveFailures = Math.Max(0, repo.SourceConsecutiveFailures) + 1;
             repo.SourceFailureReason = sourceInvalid ? "未发现有效订阅" :
                 !commitsSucceeded ? "提交历史获取失败" : "订阅探测未完成";
+            repo.SourceValidSince = null;
         }
 
         repo.Score = GitHubAnalyzer.CalculateScore(repo);

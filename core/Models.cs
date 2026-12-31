@@ -70,6 +70,16 @@ public class RepoInfo
     public DateTimeOffset? LastSourceFailureAt;
     public string SourceFailureReason = "";
     public int SourceConsecutiveFailures;
+    /// <summary>连续有效的起始时间（转为无效时清空）。</summary>
+    public DateTimeOffset? SourceValidSince;
+    /// <summary>累计检查次数。</summary>
+    public int SourceChecks;
+    /// <summary>累计有效次数。</summary>
+    public int SourceValidChecks;
+    /// <summary>连续有效天数。</summary>
+    public int SourceUptimeDays => SourceValidSince is { } since ? Math.Max(0, (int)(DateTimeOffset.UtcNow - since).TotalDays) : 0;
+    /// <summary>历史存活率 0..1。</summary>
+    public double SourceSurvivalRate => SourceChecks > 0 ? (double)SourceValidChecks / SourceChecks : 0;
     public bool CommitsAnalyzed;
     public string Branch = "main";
     public List<SubscriptionLink> Links = new();

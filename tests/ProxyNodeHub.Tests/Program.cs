@@ -377,6 +377,24 @@ try
         emptyRepo.SourceStatus == "invalid",
         "Source is invalid when links exist but none has a verified node");
     {
+        var surv = new RepoInfo { FullName = "fixture/survival", Branch = "stable" };
+        var survLib = new FeatureLibrary(Path.Combine(root, "survival-lib"));
+        await DiscoveryEngine.AnalyzeAsync(readme, surv, default, library: survLib);
+        Check(surv.SourceStatus == "valid" && surv.SourceChecks == 1 && surv.SourceValidChecks == 1 &&
+            surv.SourceValidSince is not null && surv.SourceUptimeDays >= 0,
+            "Valid analysis records source survival counters");
+        var since = surv.SourceValidSince;
+        await DiscoveryEngine.AnalyzeAsync(readme, surv, default, library: survLib);
+        Check(surv.SourceChecks == 2 && surv.SourceValidChecks == 2 && surv.SourceValidSince == since &&
+            Math.Abs(surv.SourceSurvivalRate - 1.0) < 0.001,
+            "Repeated valid analysis keeps survival-since and full survival rate");
+        await DiscoveryEngine.AnalyzeAsync(emptyNodes, surv, default, library: new FeatureLibrary(Path.Combine(root, "survival-invalid")));
+        Check(surv.SourceStatus == "invalid" && surv.SourceChecks == 3 && surv.SourceValidChecks == 2 &&
+            surv.SourceValidSince is null && surv.SourceUptimeDays == 0 &&
+            Math.Abs(surv.SourceSurvivalRate - 2.0 / 3) < 0.001,
+            "Invalid analysis clears valid-since and lowers survival rate");
+    }
+    {
         // 自定义特征库：repo_mapping 直接探测指定路径
         CustomFeatureLibrary.OverridePack = new FeaturePack
         {

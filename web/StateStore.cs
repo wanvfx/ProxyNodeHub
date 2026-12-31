@@ -198,6 +198,17 @@ public sealed class StateStore
         var replacedUrls = previous.Where(r => replacements.ContainsKey(r.FullName) || invalid.Contains(r.FullName))
             .SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName))).ToHashSet(StringComparer.Ordinal);
         var untouchedUrls = untouched.SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName))).ToHashSet(StringComparer.Ordinal);
+        // 继承上一轮来源存活统计（snapshot 里的 repo 是新一轮分析的新对象）
+        var previousByName = previous.ToDictionary(r => r.FullName, StringComparer.OrdinalIgnoreCase);
+        foreach (var repo in snapshot.Repositories)
+        {
+            if (previousByName.TryGetValue(repo.FullName, out var prev))
+            {
+                repo.SourceValidSince = prev.SourceValidSince;
+                repo.SourceChecks = prev.SourceChecks;
+                repo.SourceValidChecks = prev.SourceValidChecks;
+            }
+        }
         var repos = untouched.Concat(snapshot.Repositories).OrderByDescending(r => r.Score).ToArray();
         var health = new Dictionary<string, RepoHealth>(source.Current?.Health ?? new(), StringComparer.OrdinalIgnoreCase);
         foreach (var observation in observations)
