@@ -430,6 +430,21 @@ try
         NodeQuality.Score(2048, 0, true) == 45,
         "Node quality score weights speed, media unlock and liveness");
     {
+        var explainRepo = new RepoInfo
+        {
+            CommitsLast7Days = 9, DistinctActiveDays = 6, DaysInactive = 0,
+            ProcessingType = "自动处理", TotalNodes = 100, Stars = 10
+        };
+        explainRepo.Links.Add(new SubscriptionLink { Name = "sub", Url = "https://example.test/sub", NodeCount = 5 });
+        var parts = GitHubAnalyzer.ExplainScore(explainRepo);
+        Check(GitHubAnalyzer.CalculateScore(explainRepo) == Math.Clamp(parts.Sum(p => p.Points), 0, 100) &&
+            parts.Sum(p => p.Points) == 100 && parts.Count == 7,
+            "ExplainScore parts sum to CalculateScore");
+        var explainText = GitHubAnalyzer.ExplainScoreText(explainRepo);
+        Check(explainText.Contains("提交频率 +35") && explainText.Contains("隐蔽度 +5") && explainText.Contains("= 100"),
+            "ExplainScoreText includes labelled breakdown and total");
+    }
+    {
         // 自定义特征库：repo_mapping 直接探测指定路径
         CustomFeatureLibrary.OverridePack = new FeaturePack
         {

@@ -2552,6 +2552,7 @@ public class MainForm : Form
                 var st = SpeedTestStore.Get(r.FullName);
                 var rowIdx = _dgv.Rows.Add(BuildRowValues(r, st));
                 _dgv.Rows[rowIdx].Cells["Health"]!.ToolTipText = SourceSurvivalText(r);
+                _dgv.Rows[rowIdx].Cells["Score"]!.ToolTipText = GitHubAnalyzer.ExplainScoreText(r);
 
                 if (st != null)
                 {

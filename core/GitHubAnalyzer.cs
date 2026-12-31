@@ -102,38 +102,47 @@ public static class GitHubAnalyzer
             .Count();
     }
 
-    /// <summary>多因子活跃度 (0-100): 提交频率 35 + 均匀度 15 + 新鲜度 15 + 自动化 10 + 订阅验证 10 + 节点规模 10 + 隐蔽度 ±</summary>
-    public static int CalculateScore(RepoInfo r)
+    /// <summary>评分构成中的单项（名称 + 得分）。</summary>
+    public sealed record ScorePart(string Label, int Points);
+
+    /// <summary>
+    /// 多因子活跃度 (0-100) 的分解：提交频率 35 + 均匀度 15 + 新鲜度 15 + 自动化 10 + 订阅验证 10 + 节点规模 10 + 隐蔽度 ±。
+    /// CalculateScore 由本分解求和得到，二者保持一致。
+    /// </summary>
+    public static List<ScorePart> ExplainScore(RepoInfo r)
     {
-        int score = 0;
         // 提交频率 (0-35): 周提交 ≥9 次满分
-        score += Math.Min(r.CommitsLast7Days, 9) * 35 / 9;
+        var commits = Math.Min(Math.Max(0, r.CommitsLast7Days), 9) * 35 / 9;
         // 更新均匀度 (0-15): 7 天里有多少天在更新
-        if (r.DistinctActiveDays >= 6) score += 15;
-        else if (r.DistinctActiveDays >= 4) score += 10;
-        else if (r.DistinctActiveDays >= 2) score += 5;
+        var uniformity = r.DistinctActiveDays >= 6 ? 15 : r.DistinctActiveDays >= 4 ? 10 : r.DistinctActiveDays >= 2 ? 5 : 0;
         // 新鲜度 (0-15)
-        if (r.DaysInactive <= 0) score += 15;
-        else if (r.DaysInactive == 1) score += 10;
-        else if (r.DaysInactive == 2) score += 6;
-        else if (r.DaysInactive == 3) score += 3;
+        var freshness = r.DaysInactive <= 0 ? 15 : r.DaysInactive == 1 ? 10 : r.DaysInactive == 2 ? 6 : r.DaysInactive == 3 ? 3 : 0;
         // 自动化 (0-10)
-        if (r.ProcessingType == "自动处理") score += 10;
-        else if (r.ProcessingType == "自动+人工") score += 6;
+        var automation = r.ProcessingType == "自动处理" ? 10 : r.ProcessingType == "自动+人工" ? 6 : 0;
         // 订阅验证 (0-10)
-        if (r.Links.Any(l => l.NodeCount > 0)) score += 10;
-        else if (r.Links.Count > 0) score += 4;
+        var validation = r.Links.Any(l => l.NodeCount > 0) ? 10 : r.Links.Count > 0 ? 4 : 0;
         // 节点规模 (0-10)
-        if (r.TotalNodes >= 100) score += 10;
-        else if (r.TotalNodes >= 30) score += 6;
-        else if (r.TotalNodes >= 10) score += 3;
-        // 隐蔽度 (-10 ~ +5)
-        if (r.Stars < 50) score += 5;
-        else if (r.Stars < 200) score += 3;
-        else if (r.Stars > 8000) score -= 10;
-        else if (r.Stars > 2000) score -= 5;
-        return Math.Clamp(score, 0, 100);
+        var nodes = r.TotalNodes >= 100 ? 10 : r.TotalNodes >= 30 ? 6 : r.TotalNodes >= 10 ? 3 : 0;
+        // 隐蔽度 (-10 ~ +5)：低星仓库更不易被封，高星仓库更易被滥用/失效
+        var visibility = r.Stars < 50 ? 5 : r.Stars < 200 ? 3 : r.Stars > 8000 ? -10 : r.Stars > 2000 ? -5 : 0;
+        return
+        [
+            new ScorePart("提交频率", commits),
+            new ScorePart("更新均匀度", uniformity),
+            new ScorePart("新鲜度", freshness),
+            new ScorePart("自动化", automation),
+            new ScorePart("订阅验证", validation),
+            new ScorePart("节点规模", nodes),
+            new ScorePart("隐蔽度", visibility)
+        ];
     }
+
+    /// <summary>多因子活跃度 (0-100)，等于 ExplainScore 各项之和并截断到 0-100。</summary>
+    public static int CalculateScore(RepoInfo r) => Math.Clamp(ExplainScore(r).Sum(p => p.Points), 0, 100);
+
+    /// <summary>评分解释文本（用于悬浮提示）。</summary>
+    public static string ExplainScoreText(RepoInfo r) =>
+        string.Join(" · ", ExplainScore(r).Select(p => $"{p.Label} {p.Points:+#;-#;0}")) + $" = {CalculateScore(r)}";
 
     public static string RelativeTime(string? iso)
     {
