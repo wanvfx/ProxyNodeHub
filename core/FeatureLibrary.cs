@@ -48,9 +48,17 @@ public sealed class FeatureLibrary
     private void EnsureLoaded()
     {
         if (_loaded) return;
-        if (File.Exists(LibPath))
-            _features = JsonSerializer.Deserialize<Dictionary<string, RepoFeature>>(File.ReadAllText(LibPath), JsonOptions)
-                ?? throw new InvalidDataException("Invalid feature library.");
+        try
+        {
+            if (File.Exists(LibPath))
+                _features = JsonSerializer.Deserialize<Dictionary<string, RepoFeature>>(File.ReadAllText(LibPath), JsonOptions)
+                    ?? new Dictionary<string, RepoFeature>();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // 损坏或不可读的特征库回退为空库，避免整轮发现失败。
+            _features = new Dictionary<string, RepoFeature>();
+        }
         _loaded = true;
     }
 

@@ -36,17 +36,24 @@ public static class KnownRepoLoader
         {
             if (_cache != null) return _cache;
             var next = new Dictionary<string, List<KnownRepoEntry>>(StringComparer.OrdinalIgnoreCase);
-            var config = JsonSerializer.Deserialize(File.ReadAllText(ConfigPath), CoreJsonContext.Default.KnownRepoConfig)
-                ?? throw new InvalidDataException("Invalid known repository configuration.");
-            foreach (var entry in config.known_repos)
+            try
             {
-                if (string.IsNullOrEmpty(entry.full_name)) continue;
-                if (!next.TryGetValue(entry.full_name, out var list))
+                var config = JsonSerializer.Deserialize(File.ReadAllText(ConfigPath), CoreJsonContext.Default.KnownRepoConfig)
+                    ?? new KnownRepoConfig();
+                foreach (var entry in config.known_repos)
                 {
-                    list = new List<KnownRepoEntry>();
-                    next[entry.full_name] = list;
+                    if (string.IsNullOrEmpty(entry.full_name)) continue;
+                    if (!next.TryGetValue(entry.full_name, out var list))
+                    {
+                        list = new List<KnownRepoEntry>();
+                        next[entry.full_name] = list;
+                    }
+                    list.Add(entry);
                 }
-                list.Add(entry);
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            {
+                // 损坏或不可读的已知仓库配置回退为空映射，避免整轮发现失败。
             }
             return _cache = next;
         }

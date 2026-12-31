@@ -43,6 +43,30 @@ Check(NodeParser.CountNodes(node) == 1, "URI node count");
             NodeFingerprint.Create("vmess://" + unpadded) != null,
             "Unpadded vmess base64 yields the same fingerprint as the padded form");
     }
+    {
+        var libDir = Path.Combine(Path.GetTempPath(), "pnh-corrupt-feature-lib-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(libDir);
+        File.WriteAllText(Path.Combine(libDir, "features.json"), "{not valid json");
+        var corruptLib = new FeatureLibrary(libDir);
+        Check(corruptLib.Get("any/repo") is null && corruptLib.GetReliableRepos().Count == 0,
+            "Corrupt feature library falls back to an empty library");
+    }
+    {
+        var knownPath = Path.Combine(AppContext.BaseDirectory, "known_repos.json");
+        var backup = File.Exists(knownPath) ? File.ReadAllText(knownPath) : null;
+        try
+        {
+            File.WriteAllText(knownPath, "{broken");
+            KnownRepoLoader.Reload();
+            Check(KnownRepoLoader.GetKnownLinks("any/repo").Count == 0,
+                "Corrupt known repository config falls back to an empty mapping");
+        }
+        finally
+        {
+            if (backup is null) File.Delete(knownPath); else File.WriteAllText(knownPath, backup);
+            KnownRepoLoader.Reload();
+        }
+    }
 }
 Check(ProductInfo.UserAgent == "ProxyNodeHub/" + ProductInfo.Version &&
     ProductInfo.Version != "0.0.0" &&
