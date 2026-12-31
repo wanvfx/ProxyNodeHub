@@ -95,7 +95,14 @@ try
                 .Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName)))
             .Distinct(StringComparer.Ordinal).ToArray();
         if (urls.Length == 0) throw new InvalidDataException("重检没有验证通过的订阅，保留已有状态。");
-        snapshot = new DiscoverySnapshot(DateTimeOffset.UtcNow, repos, urls) { Health = result.Health };
+        snapshot = new DiscoverySnapshot(DateTimeOffset.UtcNow, repos, urls)
+        {
+            Health = result.Health,
+            AllowGist = repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGistSubscription(l.Url)),
+            AllowJsDelivr = repos.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url)),
+            AllowGitLab = repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGitLabSubscription(l.Url)),
+            AllowCodeberg = repos.SelectMany(r => r.Links).Any(l => GitHubService.IsCodebergSubscription(l.Url))
+        };
         store.FinishRecheck(repos, new RunHistory(started, DateTimeOffset.UtcNow, true, urls.Length, null, []), result.Health);
     }
     else
