@@ -110,8 +110,15 @@ public class ExportDialog : Form
             };
             if (dlg.ShowDialog(this) == DialogResult.OK)
             {
-                File.WriteAllText(dlg.FileName, _txt.Text);
-                FeedbackButton(btnExport, "已导出!", "导出文件");
+                try
+                {
+                    File.WriteAllText(dlg.FileName, _txt.Text);
+                    FeedbackButton(btnExport, "已导出!", "导出文件");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"导出失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         };
 
@@ -119,8 +126,15 @@ public class ExportDialog : Form
         {
             if (!string.IsNullOrEmpty(_txt.Text))
             {
-                Clipboard.SetText(_txt.Text);
-                FeedbackButton(_btnCopy, "已复制!", "复制全部");
+                try
+                {
+                    Clipboard.SetText(_txt.Text);
+                    FeedbackButton(_btnCopy, "已复制!", "复制全部");
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"复制失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         };
 
