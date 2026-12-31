@@ -2236,7 +2236,7 @@ public class MainForm : Form
                 if (!IsFavoritesView) ApplyFilters();
             });
 
-            using (ct.Register(() => Log("[取消] 令牌已取消! 堆栈: " + Environment.StackTrace)))
+            using (ct.Register(() => Log("[取消] 已请求取消分析。")))
             {
                 if (concurrencyLevel > 1)
                 {
