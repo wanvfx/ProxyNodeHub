@@ -70,6 +70,8 @@ public class SpeedTestNode
     public List<NodeDetail> Details { get; set; } = new();
 
     public bool Passed => Speed > 0;
+    /// <summary>节点质量分 0-100（速度 70% + 媒体解锁 20% + 存活 10%）。</summary>
+    public int QualityScore => NodeQuality.Score(Speed, Media.Count(m => !string.IsNullOrWhiteSpace(m.Tag)), Passed);
 
     public string TlsUdpLabel =>
         (Tls ? "tls" : Network is "ws" or "h2" or "grpc" ? Network : "tcp")

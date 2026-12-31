@@ -66,6 +66,13 @@ internal static class Program
             "Desktop source survival tooltip shows uptime, rate and counts");
         Check(MainForm.SourceSurvivalText(new RepoInfo()).Contains("尚无存活统计"),
             "Desktop source survival tooltip handles untracked repos");
+        var qualityNode = new SpeedTestNode
+        {
+            Name = "fixture", Speed = 2048,
+            Media = [new MediaTag { Platform = "netflix", Tag = "NF" }]
+        };
+        Check(qualityNode.QualityScore == 52 && new SpeedTestNode().QualityScore == 0,
+            "SpeedTestNode exposes node quality score");
         CheckLogStoreCleanup(root);
         CheckSearchHistoryConcurrency(root);
         CheckSpeedTestStoreConcurrency(root);

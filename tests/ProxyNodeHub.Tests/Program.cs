@@ -425,6 +425,10 @@ try
             outbounds[3].GetProperty("password").GetString() == "pw",
             "sing-box writer emits hysteria2");
     }
+    Check(NodeQuality.Score(0, 0, false) == 0 &&
+        NodeQuality.Score(4096, 3, true) == 100 &&
+        NodeQuality.Score(2048, 0, true) == 45,
+        "Node quality score weights speed, media unlock and liveness");
     {
         // 自定义特征库：repo_mapping 直接探测指定路径
         CustomFeatureLibrary.OverridePack = new FeaturePack
