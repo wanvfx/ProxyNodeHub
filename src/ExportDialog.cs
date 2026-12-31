@@ -196,33 +196,46 @@ public class ExportDialog : Form
 
         _btnMerge.Enabled = false;
         var contents = new List<string>();
+        var failed = 0;
         try
         {
             for (int i = 0; i < validLinks.Count; i++)
             {
                 _btnMerge.Text = $"合并中 {i + 1}/{validLinks.Count}…";
-                var content = await _github.GetUrlAsync(validLinks[i].Url);
-                if (!string.IsNullOrEmpty(content)) contents.Add(content);
+                try
+                {
+                    var content = await _github.GetUrlAsync(validLinks[i].Url);
+                    if (!string.IsNullOrEmpty(content)) contents.Add(content);
+                    else failed++;
+                }
+                catch { failed++; }   // 单条链接失败（如 404）不应中止整个合并
             }
+            if (contents.Count == 0)
+            {
+                _btnMerge.Text = "合并失败（无可用来源）";
+                _btnMerge.Enabled = true;
+                return;
+            }
+            var skipped = failed > 0 ? $" · 跳过失败 {failed} 条" : "";
 
             var (plain, b64, total, unique) = NodeParser.MergeNodes(contents);
             if (_cmbFormat.SelectedIndex == 1)
             {
                 var json = SingBoxJsonWriter.Build(plain.Split('\n', StringSplitOptions.RemoveEmptyEntries));
-                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
+                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个{skipped}\n" +
                             $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
                             $"# 直接复制下方 sing-box JSON 到客户端:\n\n{json}";
             }
             else if (_cmbFormat.SelectedIndex == 2)
             {
                 var yaml = ClashYamlWriter.Build(plain.Split('\n', StringSplitOptions.RemoveEmptyEntries));
-                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
+                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个{skipped}\n" +
                             $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
                             $"# 直接复制下方 Clash YAML 到客户端 (Clash / mihomo):\n\n{yaml}";
             }
             else
             {
-                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
+                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个{skipped}\n" +
                             $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
                             $"# 直接复制下方 Base64 到客户端 (V2RayN / v2rayNG / Shadowrocket):\n\n{b64}";
             }
