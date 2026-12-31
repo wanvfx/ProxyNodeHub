@@ -44,6 +44,16 @@ public static class SingBoxChecks
         var changed = fixture.Replace("unknown_future_field", "changed_future_field", StringComparison.Ordinal);
         Check(SingBoxJsonAdapter.Parse(changed)[0].RawHash != vless.RawHash,
             "Unknown fields remain part of raw outbound identity");
+        var tlsMatrix = """
+            {"outbounds":[
+              {"type":"vless","tag":"no-tls","server":"a.example","server_port":443,"uuid":"u1"},
+              {"type":"vless","tag":"tls-true","server":"b.example","server_port":443,"uuid":"u2","tls":{"enabled":true}},
+              {"type":"vless","tag":"tls-false","server":"c.example","server_port":443,"uuid":"u3","tls":{"enabled":false}}
+            ]}
+            """;
+        var tlsNodes = SingBoxJsonAdapter.Parse(tlsMatrix);
+        Check(tlsNodes.Count == 3 && !tlsNodes[0].Tls && tlsNodes[1].Tls && !tlsNodes[2].Tls,
+            "TLS is enabled only when tls.enabled is explicitly true");
         Console.WriteLine("sing-box normalized adapter checks passed.");
         return Task.CompletedTask;
     }

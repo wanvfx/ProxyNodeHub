@@ -37,8 +37,9 @@ public static class SingBoxJsonAdapter
 
                 var tls = item.TryGetProperty("tls", out var tlsValue) && tlsValue.ValueKind == JsonValueKind.Object
                     ? (JsonElement?)tlsValue : null;
-                var tlsEnabled = tls is null || !tls.Value.TryGetProperty("enabled", out var enabled) ||
-                    enabled.ValueKind != JsonValueKind.False;
+        // 只有显式声明 tls 对象且 enabled=true 才算启用 TLS；缺少 tls 字段按未启用处理。
+        var tlsEnabled = tls is { } tlsObject && tlsObject.TryGetProperty("enabled", out var enabled) &&
+            enabled.ValueKind == JsonValueKind.True;
                 var sni = tlsEnabled && tls is { } tlsElement && tlsElement.TryGetProperty("server_name", out var sniValue) &&
                     sniValue.ValueKind == JsonValueKind.String ? sniValue.GetString() : null;
                 var transport = item.TryGetProperty("transport", out var transportValue) &&
