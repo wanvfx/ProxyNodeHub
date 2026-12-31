@@ -33,6 +33,16 @@ Check(NodeParser.CountNodes(node) == 1, "URI node count");
         "NodeParser dedup key handles uppercase vmess prefix");
     Check(NodeParser.CountNodes("SS://fixture@example.com:443") == 1,
         "NodeParser counts uppercase ss node");
+    {
+        var vmessJson = "{\"v\":\"2\",\"ps\":\"pad\",\"add\":\"example.com\",\"port\":\"443\",\"id\":\"11111111-1111-1111-1111-111111111111\"}";
+        var padded = Convert.ToBase64String(Encoding.UTF8.GetBytes(vmessJson));
+        var unpadded = padded.TrimEnd('=');
+        Check(padded.EndsWith("==", StringComparison.Ordinal) && unpadded.Length % 4 == 2,
+            "fixture vmess base64 is padded and can be stripped");
+        Check(NodeFingerprint.Create("vmess://" + unpadded) == NodeFingerprint.Create("vmess://" + padded) &&
+            NodeFingerprint.Create("vmess://" + unpadded) != null,
+            "Unpadded vmess base64 yields the same fingerprint as the padded form");
+    }
 }
 Check(ProductInfo.UserAgent == "ProxyNodeHub/" + ProductInfo.Version &&
     ProductInfo.Version != "0.0.0" &&

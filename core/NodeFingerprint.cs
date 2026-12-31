@@ -15,7 +15,7 @@ public static class NodeFingerprint
         if (string.IsNullOrWhiteSpace(line)) return null;
         var value = line.Trim();
         if (value.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase))
-            return VmessFingerprint(value[7..]) is { } hash ? CachePrefix + hash : null;
+            return VmessFingerprint(value[8..]) is { } hash ? CachePrefix + hash : null;
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host)) return null;
         var scheme = uri.Scheme.ToLowerInvariant();
         var port = uri.IsDefaultPort ? DefaultPort(scheme) : uri.Port;
@@ -30,7 +30,7 @@ public static class NodeFingerprint
     {
         try
         {
-            var json = Encoding.UTF8.GetString(Convert.FromBase64String(encoded));
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(PadBase64(encoded)));
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
@@ -42,6 +42,18 @@ public static class NodeFingerprint
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
         }
         catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException) { return null; }
+    }
+
+    /// <summary>补齐 base64 padding 并兼容 URL-safe 字符，供无 padding 的 vmess 串使用。</summary>
+    private static string PadBase64(string s)
+    {
+        s = s.Trim().Replace('-', '+').Replace('_', '/');
+        return (s.Length % 4) switch
+        {
+            2 => s + "==",
+            3 => s + "=",
+            _ => s
+        };
     }
 
     private static string NormalizeHost(string host) => host.Trim().TrimEnd('.').ToLowerInvariant();
