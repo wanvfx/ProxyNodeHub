@@ -71,10 +71,14 @@ public static class CustomFeatureLibrary
     private static FeaturePack? _pack;
     private static bool _loaded = false;
 
+    /// <summary>测试用覆盖包；非空时 Pack 直接返回它，不读写用户文件。</summary>
+    internal static FeaturePack? OverridePack;
+
     public static FeaturePack Pack
     {
         get
         {
+            if (OverridePack != null) return OverridePack;
             EnsureLoaded();
             return _pack ?? new FeaturePack { Name = "自定义特征库", Rules = new List<FeatureRule>() };
         }

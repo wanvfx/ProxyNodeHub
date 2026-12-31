@@ -376,6 +376,71 @@ try
         emptyRepo.Links.Count > 0 && emptyRepo.Links.All(l => l.NodeCount <= 0) &&
         emptyRepo.SourceStatus == "invalid",
         "Source is invalid when links exist but none has a verified node");
+    {
+        // 自定义特征库：repo_mapping 直接探测指定路径
+        CustomFeatureLibrary.OverridePack = new FeaturePack
+        {
+            Name = "custom-map",
+            Rules = [new FeatureRule { Id = "map-1", Type = FeatureRuleType.RepoMapping, Action = FeatureRuleAction.DirectUse,
+                Repos = new Dictionary<string, List<string>> { ["fixture/custom"] = ["custom-sub.txt"] } }]
+        };
+        try
+        {
+            using var customGithub = new GitHubService(restrictPublicSources: true,
+                apiHandler: new StubHandler((_, _) => Reply("{\"tree\":[]}")),
+                rawHandler: new StubHandler((request, _) => request.RequestUri!.AbsoluteUri.EndsWith("/custom-sub.txt")
+                    ? Reply(node) : Reply("", HttpStatusCode.NotFound)));
+            var customLinks = await SubscriptionFinder.FindLinksAsync(customGithub, "fixture/custom",
+                library: new FeatureLibrary(Path.Combine(root, "custom-map")));
+            Check(customLinks.Any(l => l.Name == "custom-sub.txt" && l.NodeCount == 1),
+                "Custom repo_mapping rule probes its configured paths");
+        }
+        finally { CustomFeatureLibrary.OverridePack = null; }
+    }
+    {
+        // 自定义特征库：exclude_repo 跳过匹配仓库
+        CustomFeatureLibrary.OverridePack = new FeaturePack
+        {
+            Name = "custom-exclude",
+            Rules = [new FeatureRule { Id = "ex-1", Type = FeatureRuleType.ExcludeRepo, Action = FeatureRuleAction.Skip,
+                Match = new FeatureMatch { HasFiles = ["main.go"], ReadmeContains = ["panel"] } }]
+        };
+        try
+        {
+            var logs = new List<string>();
+            using var exGithub = new GitHubService(restrictPublicSources: true,
+                apiHandler: new StubHandler((_, _) => Reply("{\"tree\":[{\"type\":\"blob\",\"path\":\"main.go\"},{\"type\":\"blob\",\"path\":\"sub.txt\"}]}")),
+                rawHandler: new StubHandler((request, _) => request.RequestUri!.AbsoluteUri.EndsWith("/README.md")
+                    ? Reply("This repository is a panel management dashboard project with many words in readme.")
+                    : Reply(node)));
+            var exLinks = await SubscriptionFinder.FindLinksAsync(exGithub, "fixture/excluded",
+                log: logs.Add, library: new FeatureLibrary(Path.Combine(root, "custom-exclude")));
+            Check(exLinks.Count == 0 && logs.Any(l => l.Contains("自定义特征库排除", StringComparison.Ordinal)),
+                "Custom exclude_repo rule skips matching repositories");
+        }
+        finally { CustomFeatureLibrary.OverridePack = null; }
+    }
+    {
+        // 自定义特征库：file_pattern 追加候选文件
+        CustomFeatureLibrary.OverridePack = new FeaturePack
+        {
+            Name = "custom-file",
+            Rules = [new FeatureRule { Id = "fp-1", Type = FeatureRuleType.FilePattern, Action = FeatureRuleAction.ProbeAndCount,
+                Match = new FeatureMatch { Extensions = [".txt"], Keywords = ["special"] } }]
+        };
+        try
+        {
+            using var fpGithub = new GitHubService(restrictPublicSources: true,
+                apiHandler: new StubHandler((_, _) => Reply("{\"tree\":[{\"type\":\"blob\",\"path\":\"special.txt\"}]}")),
+                rawHandler: new StubHandler((request, _) => request.RequestUri!.AbsoluteUri.EndsWith("/special.txt")
+                    ? Reply(node) : Reply("", HttpStatusCode.NotFound)));
+            var fpLinks = await SubscriptionFinder.FindLinksAsync(fpGithub, "fixture/filepattern",
+                library: new FeatureLibrary(Path.Combine(root, "custom-file")));
+            Check(fpLinks.Any(l => l.Name == "special.txt" && l.NodeCount == 1),
+                "Custom file_pattern rule adds candidate files to probing");
+        }
+        finally { CustomFeatureLibrary.OverridePack = null; }
+    }
     Check(DiscoveryEngine.Queries().Length == 8 && DiscoveryEngine.Queries(extended: true).Length == 16,
         "Shared and extended search query presets");
     Check(DiscoveryEngine.Queries(7, "protocol").Length == 8 &&

@@ -43,6 +43,39 @@ public static partial class SubscriptionFinder
             feature.KnownSubPaths = existing.KnownSubPaths.ToList();
         }
 
+        // ═══ Layer 0: 用户自定义特征库（repo_mapping / exclude_repo / file_pattern）═══
+        var customRules = CustomFeatureLibrary.Pack.Rules.Where(r => r.Enabled).ToList();
+        foreach (var rule in customRules.Where(r => r.Type == FeatureRuleType.RepoMapping && r.Repos != null))
+        {
+            var paths = rule.Repos!.FirstOrDefault(kv => string.Equals(kv.Key, fullName, StringComparison.OrdinalIgnoreCase)).Value;
+            if (paths == null || paths.Count == 0) continue;
+            Log($"│  [L0] 自定义特征库命中 {paths.Count} 个路径");
+            foreach (var path in paths)
+            {
+                var content = Uri.IsWellFormedUriString(path, UriKind.Absolute)
+                    ? await github.GetUrlAsync(path, ct)
+                    : await github.GetRawFileAsync(fullName, path, branch, ct);
+                if (string.IsNullOrEmpty(content) || content.Length < 50) continue;
+                var count = NodeParser.CountNodes(content);
+                if (count > 0)
+                {
+                    links.Add(new SubscriptionLink
+                    {
+                        Name = path, Url = BuildUrl(fullName, path, branch),
+                        Type = DetectType(path), NodeCount = count,
+                        IsValid = true, IsAnalyzed = true
+                    });
+                }
+            }
+        }
+        if (links.Any(l => l.NodeCount > 0))
+        {
+            feature.TotalNodes = links.Max(l => l.NodeCount);
+            feature.IsReliable = true;
+            library.Save(feature);
+            return links;
+        }
+
         // ═══ Layer 1: 特征库已知映射 (最快, 直接使用已知路径) ═══
         if (feature.KnownSubPaths.Count > 0)
         {
@@ -111,6 +144,15 @@ public static partial class SubscriptionFinder
         var readme = await github.GetReadmeAsync(fullName, branch, ct);
         var category = RepoClassifier.Classify(fileTree, readme);
 
+        // 用户自定义排除规则（exclude_repo）
+        if (customRules.Any(r => r.Type == FeatureRuleType.ExcludeRepo &&
+                r.Action == FeatureRuleAction.Skip && MatchesCustomExclude(r.Match, fileTree, readme)))
+        {
+            Log("│  [L3] 自定义特征库排除该仓库");
+            library.Save(feature);
+            return links;
+        }
+
         // 非节点仓库 → 返回空
         if (category == RepoCategory.NotNodeRepo)
         {
@@ -124,6 +166,12 @@ public static partial class SubscriptionFinder
         if (fileTree.Count > 0)
         {
             var candidates = GetCandidateFiles(fileTree);
+            foreach (var rule in customRules.Where(r => r.Type == FeatureRuleType.FilePattern))
+            {
+                var matched = fileTree.Where(f => MatchesCustomFilePattern(rule.Match, f)).Take(8).ToList();
+                foreach (var m in matched)
+                    if (!candidates.Contains(m)) candidates.Add(m);
+            }
             Log($"│  [L3] 文件树: {fileTree.Count} 个文件, 筛选出 {candidates.Count} 个候选 (并发探测)");
             var l3Links = new List<SubscriptionLink>();
             using var l3Semaphore = new SemaphoreSlim(4, 4);
@@ -359,5 +407,45 @@ public static partial class SubscriptionFinder
     {
         var b = string.IsNullOrEmpty(branch) ? "main" : branch;
         return Uri.IsWellFormedUriString(path, UriKind.Absolute) ? path : GitHubService.RawUrl(fullName, path, b);
+    }
+
+    /// <summary>自定义 file_pattern 规则：扩展名与关键词任一匹配、且不命中排除词。</summary>
+    internal static bool MatchesCustomFilePattern(FeatureMatch match, string path)
+    {
+        var lower = path.ToLowerInvariant();
+        if (match.Exclude.Any(e => !string.IsNullOrEmpty(e) && lower.Contains(e.ToLowerInvariant()))) return false;
+        var hasExt = match.Extensions.Count > 0;
+        var hasKw = match.Keywords.Count > 0;
+        if (!hasExt && !hasKw) return false;
+        var extOk = !hasExt || match.Extensions.Any(e => lower.EndsWith(e.ToLowerInvariant()));
+        var kwOk = !hasKw || match.Keywords.Any(k => lower.Contains(k.ToLowerInvariant()));
+        return extOk && kwOk;
+    }
+
+    /// <summary>自定义 exclude_repo 规则：文件/README 条件全部满足才排除。</summary>
+    internal static bool MatchesCustomExclude(FeatureMatch match, List<string> fileTree, string? readme)
+    {
+        var hasCondition = match.HasFiles.Count > 0 || match.ReadmeContains.Count > 0 || match.NotReadmeContains.Count > 0;
+        if (!hasCondition) return false;
+        if (match.HasFiles.Count > 0)
+        {
+            foreach (var file in match.HasFiles)
+            {
+                var name = file.ToLowerInvariant();
+                if (!fileTree.Any(f =>
+                    string.Equals(f, file, StringComparison.OrdinalIgnoreCase) ||
+                    f.EndsWith("/" + file, StringComparison.OrdinalIgnoreCase) ||
+                    f.ToLowerInvariant().EndsWith(name)))
+                    return false;
+            }
+        }
+        var text = readme ?? "";
+        if (match.ReadmeContains.Count > 0 &&
+            !match.ReadmeContains.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (match.NotReadmeContains.Count > 0 &&
+            match.NotReadmeContains.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return true;
     }
 }
