@@ -1658,8 +1658,7 @@ public class MainForm : Form
             case "Health":
                 e.CellStyle!.ForeColor = repo.SourceStatus == "valid" ? Theme.Live :
                     repo.SourceStatus == "invalid" ? Theme.StampDeep : Theme.Ochre;
-                e.Value = repo.SourceStatus == "valid" ? "● 有效" :
-                    repo.SourceStatus == "invalid" ? "● 失效" : "● 未知";
+                e.Value = HealthText(repo);
                 e.FormattingApplied = true;
                 break;
             case "Score":
@@ -2432,6 +2431,24 @@ public class MainForm : Form
         _ => 0
     };
 
+    /// <summary>来源健康列显示文本。表格单元格与 CellFormatting 共用，避免两处不一致。</summary>
+    internal static string HealthText(RepoInfo repo) => repo.SourceStatus == "valid" ? "● 有效" :
+        repo.SourceStatus == "invalid" ? "● 失效" : "● 未知";
+
+    /// <summary>
+    /// 表格行值，顺序必须与 SetupGridColumns 的列定义一致：
+    /// Repo, Stars, LastPush, Status, Health, Commits, Age, Processing, Score, Nodes, Links, Usable, AvgSpeed。
+    /// 提取为纯函数以便回归测试锁定列数与列序。
+    /// </summary>
+    internal static object[] BuildRowValues(RepoInfo r, SpeedStat? st) =>
+    [
+        r.FullName, r.Stars.ToString(), GitHubAnalyzer.RelativeTime(r.LastPush),
+        r.StatusText, HealthText(r), r.CommitsLast7Days.ToString(), r.AgeDays.ToString(),
+        r.ProcessingType, r.Score.ToString(), r.TotalNodes.ToString(), r.Links.Count.ToString(),
+        st == null || st.Demoted ? "—" : st.Score.ToString(),
+        st == null || st.Demoted ? "—" : st.SpeedText
+    ];
+
     private List<RepoInfo> SortRepos(List<RepoInfo> list)
     {
         // 「可用分/均速」的排序键来自 SpeedTestStore（字典查询）。若直接在比较器里
@@ -2514,13 +2531,7 @@ public class MainForm : Form
             foreach (var r in _filteredRepos)
             {
                 var st = SpeedTestStore.Get(r.FullName);
-                var rowIdx = _dgv.Rows.Add(
-                    r.FullName, r.Stars.ToString(), GitHubAnalyzer.RelativeTime(r.LastPush),
-                    r.StatusText, r.CommitsLast7Days.ToString(), r.AgeDays.ToString(),
-                    r.ProcessingType, r.Score.ToString(), r.TotalNodes.ToString(), r.Links.Count.ToString(),
-                    st == null || st.Demoted ? "—" : st.Score.ToString(),
-                    st == null || st.Demoted ? "—" : st.SpeedText
-                );
+                var rowIdx = _dgv.Rows.Add(BuildRowValues(r, st));
 
                 if (st != null)
                 {

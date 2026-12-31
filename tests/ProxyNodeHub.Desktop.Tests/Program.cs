@@ -31,6 +31,25 @@ internal static class Program
         Check(MainForm.SourceHealthRank("valid") > MainForm.SourceHealthRank("unknown") &&
             MainForm.SourceHealthRank("unknown") > MainForm.SourceHealthRank("invalid"),
             "Desktop source health sort order");
+        var gridRepo = new RepoInfo
+        {
+            FullName = "fixture/grid", Stars = 12, LastPush = DateTime.UtcNow.ToString("O"),
+            DaysInactive = 0, CommitsLast7Days = 5, AgeDays = 100, ProcessingType = "自动处理",
+            Score = 80, TotalNodes = 42, SourceStatus = "valid"
+        };
+        gridRepo.Links.Add(new SubscriptionLink { Name = "sub", Url = "https://example.test/sub" });
+        var rowValues = MainForm.BuildRowValues(gridRepo, null);
+        Check(rowValues.Length == 13, "Desktop grid row supplies one value per column (13)");
+        Check(rowValues[3] is "活跃中" && rowValues[4] is "● 有效" && rowValues[5] is "5",
+            "Desktop grid columns align: Status, Health, Commits");
+        Check(rowValues[6] is "100" && rowValues[7] is "自动处理" && rowValues[8] is "80" &&
+            rowValues[9] is "42" && rowValues[10] is "1",
+            "Desktop grid columns align: Age, Processing, Score, Nodes, Links");
+        Check(rowValues[11] is "—" && rowValues[12] is "—",
+            "Desktop grid columns align: Usable, AvgSpeed placeholders");
+        Check(MainForm.HealthText(new RepoInfo { SourceStatus = "invalid" }) == "● 失效" &&
+            MainForm.HealthText(new RepoInfo { SourceStatus = "unknown" }) == "● 未知",
+            "Desktop source health text mapping");
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally
