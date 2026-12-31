@@ -214,16 +214,21 @@ public sealed class StateStore
 
     private static WebState MergeSnapshot(WebState source, DiscoverySnapshot snapshot)
     {
+        // ── 1. 分类：本轮被替换 / 失效 / 未触碰的仓库 ──
         var replacements = snapshot.Repositories.ToDictionary(r => r.FullName, StringComparer.OrdinalIgnoreCase);
         var previous = source.Current?.Repositories ?? [];
         var observations = snapshot.Health ?? new Dictionary<string, RepoHealth>(StringComparer.OrdinalIgnoreCase);
-        var invalid = observations.Where(p => string.Equals(p.Value.Status, "invalid", StringComparison.OrdinalIgnoreCase))
+        var invalidNames = observations.Where(p => string.Equals(p.Value.Status, "invalid", StringComparison.OrdinalIgnoreCase))
             .Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var untouched = previous.Where(r => !replacements.ContainsKey(r.FullName) && !invalid.Contains(r.FullName)).ToArray();
-        var replacedUrls = previous.Where(r => replacements.ContainsKey(r.FullName) || invalid.Contains(r.FullName))
+        bool IsReplacedOrInvalid(RepoInfo r) => replacements.ContainsKey(r.FullName) || invalidNames.Contains(r.FullName);
+        var untouched = previous.Where(r => !IsReplacedOrInvalid(r)).ToArray();
+
+        // 被替换/失效仓库的旧 URL 需要从订阅清单中移除；未触碰仓库的 URL 保留。
+        var replacedUrls = previous.Where(IsReplacedOrInvalid)
             .SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName))).ToHashSet(StringComparer.Ordinal);
         var untouchedUrls = untouched.SelectMany(r => r.Links.Select(l => SubscriptionSources.WithRepository(l.Url, r.FullName))).ToHashSet(StringComparer.Ordinal);
-        // 继承上一轮来源存活统计（snapshot 里的 repo 是新一轮分析的新对象）
+
+        // ── 2. 继承上一轮来源存活统计（snapshot 里的 repo 是新一轮分析的新对象）──
         var previousByName = previous.ToDictionary(r => r.FullName, StringComparer.OrdinalIgnoreCase);
         foreach (var repo in snapshot.Repositories)
         {
@@ -234,7 +239,10 @@ public sealed class StateStore
                 repo.SourceValidChecks = prev.SourceValidChecks;
             }
         }
+        // 未触碰仓库 + 本轮新结果，按活跃度排序。
         var repos = untouched.Concat(snapshot.Repositories).OrderByDescending(r => r.Score).ToArray();
+
+        // ── 3. 合并来源健康状态 ──
         var health = new Dictionary<string, RepoHealth>(source.Current?.Health ?? new(), StringComparer.OrdinalIgnoreCase);
         foreach (var observation in observations)
         {
@@ -255,17 +263,34 @@ public sealed class StateStore
                 ConsecutiveFailures = valid ? 0 : (prior?.ConsecutiveFailures ?? 0) + 1
             };
         }
+
+        // ── 4. 订阅清单：保留未被替换的旧 URL，再并入本轮新 URL ──
+        var keptSubscriptions = (source.Current?.Subscriptions ?? [])
+            .Where(u => !replacedUrls.Contains(u) || untouchedUrls.Contains(u));
+        var mergedSubscriptions = keptSubscriptions.Concat(snapshot.Subscriptions)
+            .Distinct(StringComparer.Ordinal).ToArray();
+
+        // ── 5. 来源允许标志：任一仓库链接命中即允许 ──
+        var allLinks = repos.SelectMany(r => r.Links).ToArray();
+        bool Allows(Func<string, bool> predicate) => allLinks.Any(l => predicate(l.Url));
+
+        // ── 6. 收藏：移除失效仓库，替换为新一轮对象 ──
+        var favorites = source.Favorites.Where(r => !invalidNames.Contains(r.FullName))
+            .Select(r => replacements.GetValueOrDefault(r.FullName) ?? r).ToArray();
+
         return source with
         {
-            Current = snapshot with { Repositories = repos,
-                Subscriptions = (source.Current?.Subscriptions ?? []).Where(u => !replacedUrls.Contains(u) || untouchedUrls.Contains(u))
-                    .Concat(snapshot.Subscriptions).Distinct(StringComparer.Ordinal).ToArray(), Health = health,
-                AllowGist = snapshot.AllowGist || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGistSubscription(l.Url)),
-                AllowJsDelivr = snapshot.AllowJsDelivr || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsJsDelivrSubscription(l.Url)),
-                AllowGitLab = snapshot.AllowGitLab || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsGitLabSubscription(l.Url)),
-                AllowCodeberg = snapshot.AllowCodeberg || repos.SelectMany(r => r.Links).Any(l => GitHubService.IsCodebergSubscription(l.Url)) },
-            Favorites = source.Favorites.Where(r => !invalid.Contains(r.FullName))
-                .Select(r => replacements.GetValueOrDefault(r.FullName) ?? r).ToArray()
+            Current = snapshot with
+            {
+                Repositories = repos,
+                Subscriptions = mergedSubscriptions,
+                Health = health,
+                AllowGist = snapshot.AllowGist || Allows(GitHubService.IsGistSubscription),
+                AllowJsDelivr = snapshot.AllowJsDelivr || Allows(GitHubService.IsJsDelivrSubscription),
+                AllowGitLab = snapshot.AllowGitLab || Allows(GitHubService.IsGitLabSubscription),
+                AllowCodeberg = snapshot.AllowCodeberg || Allows(GitHubService.IsCodebergSubscription)
+            },
+            Favorites = favorites
         };
     }
 
