@@ -77,7 +77,7 @@ public sealed class StateStore
     { IncludeFields = true, PropertyNameCaseInsensitive = true };
     public WebState State => Volatile.Read(ref state);
     public bool IsFresh => State.Current is { } s &&
-        DateTimeOffset.UtcNow - s.GeneratedAt < TimeSpan.FromHours(25);
+        DateTimeOffset.UtcNow - s.GeneratedAt < TimeSpan.FromHours(Limits.SnapshotFreshHours);
 
     public StateStore(string directory, DiscoverySettings defaults)
     {
@@ -277,7 +277,7 @@ public sealed class StateStore
         var memory = searched.Select(n => new SearchMemory(n, run.FinishedAt)).Concat(source.SearchHistory)
             .Where(h => h.SearchedAt >= run.FinishedAt.AddDays(-30))
             .DistinctBy(h => h.FullName, StringComparer.OrdinalIgnoreCase).ToArray();
-        return source with { History = RetainLogs(new[] { run }.Concat(source.History.Take(19)), source.Settings), SearchHistory = memory };
+        return source with { History = RetainLogs(new[] { run }.Concat(source.History.Take(Limits.MaxHistoryRuns - 1)), source.Settings), SearchHistory = memory };
     }
 
     public SearchMemory[] GetSearchHistory()

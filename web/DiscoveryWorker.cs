@@ -92,7 +92,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         lock (gate)
         {
             logs.Enqueue(entry);
-            while (logs.Count > 200) logs.Dequeue();
+            while (logs.Count > Limits.MaxWorkerLogs) logs.Dequeue();
         }
         logger.LogInformation("{Message}", entry.Message);
     }
@@ -114,7 +114,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                     logs.Clear();
                     attempt = new(true, DateTimeOffset.UtcNow, null, "搜索仓库");
                     active = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    active.CancelAfter(TimeSpan.FromMinutes(15));
+                    active.CancelAfter(Limits.RunTimeout);
                 }
             }
             if (!run)

@@ -381,10 +381,10 @@ public class GitHubService : IDisposable
             if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
             resp.EnsureSuccessStatusCode();
             var content = await resp.Content.ReadAsStringAsync(ct);
-            if (downloadCache.Count >= 256)
+            if (downloadCache.Count >= Limits.DownloadCacheMaxEntries)
             {
                 // 逐项淘汰最旧的缓存，避免 Clear() 与并发写入竞争、一次性清空全部命中。
-                foreach (var stale in downloadCache.OrderBy(p => p.Value.CachedAt).Take(64).Select(p => p.Key).ToList())
+                foreach (var stale in downloadCache.OrderBy(p => p.Value.CachedAt).Take(Limits.DownloadCacheEvictCount).Select(p => p.Key).ToList())
                     downloadCache.TryRemove(stale, out _);
             }
             downloadCache[url] = new CacheEntry(content, resp.Headers.ETag?.ToString(), DateTimeOffset.UtcNow);
