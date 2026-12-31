@@ -16,6 +16,14 @@ public sealed class TelegramSourceClient : IDisposable
     private readonly HttpClient http;
     private readonly ConcurrentDictionary<string, CacheEntry> cache = new(StringComparer.OrdinalIgnoreCase);
     private sealed record CacheEntry(List<string> Nodes, string? ETag, DateTimeOffset CachedAt);
+    private readonly SemaphoreSlim pace = new(1, 1);
+    private DateTimeOffset nextRequestAt = DateTimeOffset.MinValue;
+    private const int MaxCacheChannels = 64;
+    private const int CacheTtlHours = 6;
+    /// <summary>请求间隔（毫秒）；测试可设为 0 加速。</summary>
+    internal static int PaceMilliseconds = 250;
+
+    internal int CacheCount => cache.Count;
 
     public TelegramSourceClient(HttpMessageHandler? handler = null)
     {
@@ -35,6 +43,7 @@ public sealed class TelegramSourceClient : IDisposable
         if (names.Length > 32) throw new ArgumentException("Telegram 频道最多 32 个。");
         foreach (var name in names)
             if (!ChannelName.IsMatch(name)) throw new ArgumentException($"Telegram 频道名无效: {name}");
+        PruneCache();
 
         var nodes = new ConcurrentBag<string>();
         var errors = new ConcurrentBag<string>();
@@ -50,6 +59,7 @@ public sealed class TelegramSourceClient : IDisposable
                     return;
                 }
                 using var request = new HttpRequestMessage(HttpMethod.Get, $"https://t.me/s/{channel}");
+                await PaceAsync(ct);
                 if (cache.TryGetValue(channel, out var cached) && !string.IsNullOrEmpty(cached.ETag))
                     request.Headers.IfNoneMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue(cached.ETag));
                 using var response = await http.SendAsync(request, ct);
@@ -77,7 +87,7 @@ public sealed class TelegramSourceClient : IDisposable
             }
             finally { limit.Release(); }
         }));
-        await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
+        PruneCache();
         var unique = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var node in nodes)
         {
@@ -99,4 +109,30 @@ public sealed class TelegramSourceClient : IDisposable
     }
 
     public void Dispose() => http.Dispose();
+
+    /// <summary>相邻请求至少间隔 250ms，避免并发抓取触发频道限流。</summary>
+    private async Task PaceAsync(CancellationToken ct)
+    {
+        await pace.WaitAsync(ct);
+        try
+        {
+            var wait = nextRequestAt - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            nextRequestAt = DateTimeOffset.UtcNow.AddMilliseconds(PaceMilliseconds);
+        }
+        finally { pace.Release(); }
+    }
+
+    /// <summary>清理过期缓存条目并限制缓存频道数量。</summary>
+    private void PruneCache()
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddHours(-CacheTtlHours);
+        foreach (var kv in cache)
+            if (kv.Value.CachedAt < cutoff) cache.TryRemove(kv.Key, out _);
+        while (cache.Count > MaxCacheChannels)
+        {
+            var oldest = cache.OrderBy(kv => kv.Value.CachedAt).FirstOrDefault();
+            if (oldest.Key is null || !cache.TryRemove(oldest.Key, out _)) break;
+        }
+    }
 }

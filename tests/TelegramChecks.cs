@@ -44,6 +44,21 @@ public static class TelegramChecks
         try { await invalid.FetchAsync(["bad/channel"], CancellationToken.None); }
         catch (ArgumentException) { rejected = true; }
         Check(rejected, "Telegram channel names are validated before network access");
+
+        // 缓存容量上限：抓取超过 64 个频道后只保留最近 64 个
+        var previousPace = TelegramSourceClient.PaceMilliseconds;
+        TelegramSourceClient.PaceMilliseconds = 0;
+        try
+        {
+            using var many = new TelegramSourceClient(new StubHandler((_, _) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(html) })));
+            var names = Enumerable.Range(0, 70).Select(i => $"fixture_ch_{i}").ToArray();
+            await many.FetchAsync(names[..32], CancellationToken.None);
+            await many.FetchAsync(names[32..64], CancellationToken.None);
+            await many.FetchAsync(names[64..], CancellationToken.None);
+            Check(many.CacheCount <= 64 && many.CacheCount > 0, "Telegram cache is bounded to recent channels");
+        }
+        finally { TelegramSourceClient.PaceMilliseconds = previousPace; }
         Console.WriteLine("Telegram connector checks passed.");
     }
 }
