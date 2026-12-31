@@ -95,7 +95,7 @@ public static class GitHubAnalyzer
         return commits
             .Select(c => c.Commit?.Author?.Date)
             .Where(d => !string.IsNullOrEmpty(d))
-            .Select(d => DateTime.TryParse(d, out var dt) ? dt.Date : (DateTime?)null)
+        .Select(d => DateTime.TryParse(d, null, GitHubDateStyles, out var dt) ? dt.Date : (DateTime?)null)
             .Where(d => d.HasValue)
             .Select(d => d!.Value)
             .Distinct()

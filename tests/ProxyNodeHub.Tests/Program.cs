@@ -625,6 +625,14 @@ try
     }
     Check(DiscoveryEngine.Queries().Length == 8 && DiscoveryEngine.Queries(extended: true).Length == 16,
         "Shared and extended search query presets");
+    {
+        static GitHubCommit CommitAt(string date) =>
+            new() { Commit = new CommitDetail { Author = new GitAuthor { Date = date } } };
+        Check(GitHubAnalyzer.CountDistinctDays([CommitAt("2026-01-01T20:00:00Z"), CommitAt("2026-01-02T01:00:00Z")]) == 2,
+            "CountDistinctDays counts UTC calendar days across the local midnight boundary");
+        Check(GitHubAnalyzer.CountDistinctDays([CommitAt("2026-01-01T23:30:00-05:00"), CommitAt("2026-01-02T01:00:00Z")]) == 1,
+            "CountDistinctDays normalizes timezone offsets to the same UTC day");
+    }
     Check(DiscoveryEngine.Queries(7, "protocol").Length == 8 &&
         DiscoveryEngine.Queries(7, "region").Length == 7,
         "Protocol and region search presets");
