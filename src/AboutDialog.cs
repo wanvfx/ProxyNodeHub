@@ -91,9 +91,17 @@ public class AboutDialog : Form
         try
         {
             var assembly = System.Reflection.Assembly.GetExecutingAssembly();
-            var resourceName = "ProxyNodeHub.logo.png";
-            using var stream = assembly.GetManifestResourceStream(resourceName);
-            if (stream != null) logoBox.Image = Image.FromStream(stream);
+                var resourceName = "ProxyNodeHub.logo.png";
+                using var stream = assembly.GetManifestResourceStream(resourceName);
+                if (stream != null)
+                {
+                    // Image.FromStream 要求流在 Image 生命周期内保持打开；
+                    // 拷贝到内存流并用 Bitmap 复制一份，stream 释放后图片仍可用。
+                    using var buffer = new MemoryStream();
+                    stream.CopyTo(buffer);
+                    buffer.Position = 0;
+                    logoBox.Image = new Bitmap(buffer);
+                }
         }
         catch { }
 
