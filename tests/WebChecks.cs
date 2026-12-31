@@ -132,6 +132,70 @@ public static class WebChecks
                 store.State.History[^1].Error == "failure-5" && store.State.Current!.Subscriptions.Single() == url,
                 "History is durable, newest first, bounded to 20 and does not erase the last success");
 
+            // ── P3-2 来源健康事件与通知 ──
+            {
+                var hAt = DateTimeOffset.UtcNow;
+                var hPrev = new[]
+                {
+                    new RepoInfo { FullName = "fixture/a", SourceStatus = "valid" },
+                    new RepoInfo { FullName = "fixture/b", SourceStatus = "invalid" },
+                    new RepoInfo { FullName = "fixture/c", SourceStatus = "valid" }
+                };
+                var hCur = new[]
+                {
+                    new RepoInfo { FullName = "fixture/a", SourceStatus = "invalid", SourceFailureReason = "未发现有效订阅" },
+                    new RepoInfo { FullName = "fixture/b", SourceStatus = "valid" },
+                    new RepoInfo { FullName = "fixture/c", SourceStatus = "valid" },
+                    new RepoInfo { FullName = "fixture/d", SourceStatus = "valid" }
+                };
+                var events = HealthNotifier.DetectChanges(hPrev, hCur, hAt);
+                Check(events.Count == 3 &&
+                    events.Any(e => e.FullName == "fixture/a" && e.Kind == HealthEvents.Invalid) &&
+                    events.Any(e => e.FullName == "fixture/b" && e.Kind == HealthEvents.Recovered) &&
+                    events.Any(e => e.FullName == "fixture/d" && e.Kind == HealthEvents.New),
+                    "HealthNotifier detects invalid, recovered and new sources");
+                var payload = HealthNotifier.BuildPayload(events, hAt);
+                using var payloadDoc = JsonDocument.Parse(payload);
+                Check(payloadDoc.RootElement.GetProperty("schema").GetString() == HealthNotifier.Schema &&
+                    payloadDoc.RootElement.GetProperty("count").GetInt32() == 3 &&
+                    payloadDoc.RootElement.GetProperty("text").GetString()!.Contains("fixture/a"),
+                    "Health payload carries schema, count and readable text");
+                Check(HealthNotifier.IsValidWebhook("https://example.test/hook") &&
+                    !HealthNotifier.IsValidWebhook("ftp://example.test") && !HealthNotifier.IsValidWebhook(""),
+                    "Webhook validation accepts http(s) only");
+
+                string? sentBody = null;
+                HttpMethod? sentMethod = null;
+                using var hookHandler = new StubHandler((request, _) =>
+                {
+                    sentMethod = request.Method;
+                    sentBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+                });
+                Check(await HealthNotifier.SendAsync("https://example.test/hook", payload, hookHandler),
+                    "Health webhook POST returns success");
+                Check(sentMethod == HttpMethod.Post && sentBody == payload,
+                    "Health webhook sends the JSON payload via POST");
+                Check(!await HealthNotifier.SendAsync("ftp://example.test/hook", payload, hookHandler),
+                    "Invalid webhook URL is rejected before sending");
+                using var failHandler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+                Check(!await HealthNotifier.SendAsync("https://example.test/hook", payload, failHandler),
+                    "Health webhook reports non-success status as failure");
+
+                Throws<ArgumentException>(() => store.SaveNotifications(new NotificationSettings(true, "")),
+                    "Enabled notifications require a webhook URL");
+                store.SaveNotifications(new NotificationSettings(true, "https://example.test/hook", true, true, false));
+                Check(store.State.Notifications.Enabled && store.State.Notifications.WebhookUrl == "https://example.test/hook",
+                    "Notification settings persist");
+
+                var trendStore = new StateStore(Path.Combine(root, "trend"), defaults);
+                var trendSnap = new DiscoverySnapshot(hAt,
+                    [new RepoInfo { FullName = "fixture/t", SourceStatus = "valid", Links = [new SubscriptionLink { Name = "s", Url = url, NodeCount = 2 }] }], [url]);
+                trendStore.FinishRun(trendSnap, new RunHistory(hAt.AddMinutes(-1), hAt, true, 1, null, []));
+                Check(trendStore.State.HealthTrend.Length == 1 && trendStore.State.HealthTrend[0].Valid == 1 &&
+                    trendStore.State.HealthTrend[0].Invalid == 0, "FinishRun appends a health trend point");
+            }
+
             using (var worker = new DiscoveryWorker(store, new FeatureLibrary(Path.Combine(root, "features")),
                 ConnectionChecks.CreateStore(Path.Combine(root, "connections")), NullLogger<DiscoveryWorker>.Instance))
             {

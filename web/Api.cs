@@ -38,6 +38,23 @@ public static class Api
         api.MapPut("/favorites", (FavoriteRequest request, StateStore store) =>
         { store.SetFavorite(request.FullName, request.Favorite); return Results.NoContent(); });
         api.MapGet("/features", (FeatureLibrary features) => Results.Ok(features.GetReliableRepos()));
+        api.MapGet("/health", (StateStore store) =>
+        {
+            var state = store.State;
+            var repos = state.Current?.Repositories ?? [];
+            return Results.Ok(new
+            {
+                trend = state.HealthTrend,
+                notifications = state.Notifications,
+                repositories = repos.Select(r => new
+                {
+                    r.FullName, r.SourceStatus, r.SourceSurvivalRate, r.SourceUptimeDays, r.SourceChecks,
+                    r.SourceValidChecks, r.LastSourceSuccessAt, r.LastSourceFailureAt, r.SourceFailureReason
+                }).ToArray()
+            });
+        });
+        api.MapPut("/notifications", (NotificationSettings settings, StateStore store) =>
+        { store.SaveNotifications(settings); return Results.NoContent(); });
         api.MapGet("/export", async (string? format, bool? favorites, StateStore store,
             SubscriptionExporter exporter, HttpContext context) =>
         {

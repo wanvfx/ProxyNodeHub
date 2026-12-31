@@ -20,6 +20,9 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
     private RunRequest? requested;
     private DateTimeOffset? lastFinished;
     private long totalRuns, failedRuns, lastRunMilliseconds;
+    /// <summary>健康通知发送入口；测试可替换。</summary>
+    internal static Func<string, string, CancellationToken, Task<bool>> NotifySender =
+        (url, payload, ct) => HealthNotifier.SendAsync(url, payload, null, ct);
     public long TotalRuns => Volatile.Read(ref totalRuns);
     public long FailedRuns => Volatile.Read(ref failedRuns);
     public long LastRunMilliseconds => Volatile.Read(ref lastRunMilliseconds);
@@ -123,6 +126,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
             }
 
             var started = Attempt.StartedAt!.Value;
+            var previousRepos = store.State.Current?.Repositories ?? [];
             DiscoverySnapshot? snapshot = null;
             RepoInfo[]? rechecked = null;
             Dictionary<string, RepoHealth>? recheckedHealth = null;
@@ -185,6 +189,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 error = $"结果无法保存：{ex.GetType().Name}，请检查数据卷权限和空间。";
                 Log(error);
             }
+            await NotifyHealthAsync(previousRepos, finished);
             lock (gate)
             {
         lastFinished = finished;
@@ -192,6 +197,32 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
                 active = null;
                 attempt = attempt with { Running = false, Error = error, Phase = error is null ? "更新完成" : "本轮未完成" };
             }
+        }
+    }
+
+    private async Task NotifyHealthAsync(RepoInfo[] previous, DateTimeOffset at)
+    {
+        var state = store.State;
+        var settings = state.Notifications;
+        if (!settings.Enabled || !HealthNotifier.IsValidWebhook(settings.WebhookUrl)) return;
+        var current = state.Current?.Repositories ?? [];
+        var events = HealthNotifier.DetectChanges(previous, current, at)
+            .Where(e => e.Kind switch
+            {
+                HealthEvents.Invalid => settings.OnInvalid,
+                HealthEvents.Recovered => settings.OnRecovered,
+                HealthEvents.New => settings.OnNew,
+                _ => false
+            }).ToArray();
+        if (events.Length == 0) return;
+        try
+        {
+            var ok = await NotifySender(settings.WebhookUrl, HealthNotifier.BuildPayload(events, at), CancellationToken.None);
+            Log(ok ? $"健康通知已发送（{events.Length} 条）" : "健康通知发送失败");
+        }
+        catch (Exception ex)
+        {
+            Log($"健康通知发送异常：{ex.GetType().Name}");
         }
     }
 

@@ -53,10 +53,17 @@ public sealed record LogEntry(DateTimeOffset At, string Message);
 public sealed record RunHistory(DateTimeOffset StartedAt, DateTimeOffset FinishedAt, bool Success,
     int Subscriptions, string? Error, LogEntry[] Logs);
 public sealed record SearchMemory(string FullName, DateTimeOffset SearchedAt);
+/// <summary>每轮来源健康汇总点，用于仪表盘趋势。</summary>
+public sealed record HealthTrendEntry(DateTimeOffset At, int Valid, int Invalid, int Unknown);
+/// <summary>来源健康通知设置（Webhook）。</summary>
+public sealed record NotificationSettings(bool Enabled = false, string WebhookUrl = "",
+    bool OnInvalid = true, bool OnRecovered = true, bool OnNew = false);
 public sealed record WebState(DiscoverySettings Settings, DiscoverySnapshot? Current,
     RepoInfo[] Favorites, RunHistory[] History)
 {
     public SearchMemory[] SearchHistory { get; init; } = [];
+    public HealthTrendEntry[] HealthTrend { get; init; } = [];
+    public NotificationSettings Notifications { get; init; } = new();
 }
 
 // One owner commits settings, favorites, run history and the published snapshot.
@@ -87,6 +94,7 @@ public sealed class StateStore
                 state.SearchHistory.Any(h => h is null || string.IsNullOrWhiteSpace(h.FullName) || h.SearchedAt == default))
                 throw new InvalidDataException("Invalid Web state collections.");
             state.Settings.Validate();
+            state = state with { HealthTrend = state.HealthTrend ?? [], Notifications = state.Notifications ?? new() };
             state.Current?.Validate();
         }
         else
@@ -114,6 +122,21 @@ public sealed class StateStore
     {
         settings.Validate();
         lock (gate) Commit(state with { Settings = settings, History = RetainLogs(state.History, settings) });
+    }
+
+    public void SaveNotifications(NotificationSettings settings)
+    {
+        if (settings.Enabled && !HealthNotifier.IsValidWebhook(settings.WebhookUrl))
+            throw new ArgumentException("启用通知时必须填写有效的 http/https Webhook 地址。");
+        lock (gate) Commit(state with { Notifications = settings });
+    }
+
+    private static HealthTrendEntry[] AppendTrend(HealthTrendEntry[] trend, RepoInfo[] repos, DateTimeOffset at)
+    {
+        var valid = repos.Count(r => r.SourceStatus == "valid");
+        var invalid = repos.Count(r => r.SourceStatus == "invalid");
+        var unknown = repos.Length - valid - invalid;
+        return trend.Append(new HealthTrendEntry(at, valid, invalid, unknown)).TakeLast(60).ToArray();
     }
 
     public void SetFavorite(string fullName, bool favorite) => SetFavorites([fullName], favorite);
@@ -156,6 +179,7 @@ public sealed class StateStore
         lock (gate)
         {
             var next = snapshot is not null && merge ? MergeSnapshot(state, snapshot) : state with { Current = snapshot ?? state.Current };
+            if (snapshot is not null) next = next with { HealthTrend = AppendTrend(next.HealthTrend, next.Current?.Repositories ?? [], run.FinishedAt) };
             Commit(WithRun(next, run, searched ?? []));
         }
     }
@@ -182,6 +206,7 @@ public sealed class StateStore
                 };
                 snapshot.Validate();
                 next = MergeSnapshot(state, snapshot);
+                next = next with { HealthTrend = AppendTrend(next.HealthTrend, next.Current?.Repositories ?? updated, run.FinishedAt) };
             }
             Commit(WithRun(next, run, updated.Select(r => r.FullName).ToArray()));
         }

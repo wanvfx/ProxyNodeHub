@@ -186,6 +186,7 @@ function startWorkspace() {
     history: ["04 / ACTIVITY", "运行记录", "每次尝试都有记录，失败也不例外。"],
     features: ["05 / KNOWLEDGE", "学习记录", "让下一次发现，沿着已经验证过的路径。"],
     settings: ["06 / PREFERENCES", "服务设置", "控制发现节奏，密钥始终留在服务端。"],
+    health: ["07 / HEALTH", "源健康", "来源存活趋势与健康通知。"],
   };
   let csrfToken = "";
   let authenticated = false;
@@ -506,9 +507,10 @@ function startWorkspace() {
     text("page-description", description);
     document.title = `${title} · ProxyNodeHub`;
     $("repositories-panel").hidden = !["discover", "favorites"].includes(page);
-    for (const name of ["settings", "history", "features", "checker"]) $(name + "-panel").hidden = page !== name;
+    for (const name of ["settings", "history", "features", "checker", "health"]) $(name + "-panel").hidden = page !== name;
     if (state) renderState();
     if (authenticated && page === "features") loadFeatures();
+    if (authenticated && page === "health") loadHealth();
     if (authenticated && page === "settings") { loadConnections(); loadMirrors(); }
   }
 
@@ -868,6 +870,87 @@ function startWorkspace() {
     $("feature-rows").replaceChildren(fragment);
     text("features-message", records.length ? `共 ${records.length} 条学习记录。` : query ? "没有匹配的记录，请换一个关键词。" : "尚无学习记录。成功识别订阅后，会在此保留可复用路径。");
     $("features-message").hidden = false;
+  }
+
+  let healthData = null;
+  let healthRequest = false;
+
+  async function loadHealth() {
+    if (healthRequest) return;
+    const generation = authGeneration;
+    healthRequest = true;
+    $("health-refresh").disabled = true;
+    text("health-message", "正在读取来源健康…");
+    try {
+      const next = await request("/api/health");
+      if (!authenticated || generation !== authGeneration) return;
+      healthData = next;
+      renderHealth();
+    } catch (error) {
+      if (current(generation)) text("health-message", `${error.message}${healthData ? " 下方保留上次读取的数据。" : ""}`);
+    } finally {
+      if (current(generation)) { healthRequest = false; $("health-refresh").disabled = false; }
+    }
+  }
+
+  function renderHealth() {
+    if (!healthData) return;
+    const repos = healthData.repositories || [];
+    const trend = healthData.trend || [];
+    const notify = healthData.notifications || {};
+    const summary = $("health-summary");
+    summary.replaceChildren();
+    const valid = repos.filter(r => r.sourceStatus === "valid").length;
+    const invalid = repos.filter(r => r.sourceStatus === "invalid").length;
+    const unknown = repos.length - valid - invalid;
+    for (const [label, value] of [["仓库总数", repos.length], ["有效来源", valid], ["失效来源", invalid], ["未知", unknown]]) {
+      const item = make("div");
+      item.append(make("dt", "", label), make("dd", "", value));
+      summary.append(item);
+    }
+    const host = $("health-trend");
+    host.replaceChildren();
+    $("health-trend-empty").hidden = trend.length > 0;
+    text("health-trend-note", trend.length ? `最近 ${trend.length} 轮` : "");
+    const trendFragment = document.createDocumentFragment();
+    for (const point of [...trend].reverse()) {
+      const row = make("div", "health-trend-row");
+      const bar = make("div", "health-bar");
+      const total = Math.max(1, point.valid + point.invalid + point.unknown);
+      for (const [cls, count] of [["health-bar-valid", point.valid], ["health-bar-invalid", point.invalid], ["health-bar-unknown", point.unknown]]) {
+        if (!count) continue;
+        const seg = make("span", cls);
+        seg.style.width = `${(count / total) * 100}%`;
+        seg.title = `${count}`;
+        bar.append(seg);
+      }
+      row.append(make("time", "", formatDate(point.at, true)), bar, make("span", "", `有效 ${point.valid} · 失效 ${point.invalid} · 未知 ${point.unknown}`));
+      trendFragment.append(row);
+    }
+    host.append(trendFragment);
+    const rows = $("health-rows");
+    rows.replaceChildren();
+    $("health-empty").hidden = repos.length > 0;
+    const tableFragment = document.createDocumentFragment();
+    for (const repo of repos) {
+      const status = repo.sourceStatus === "valid" ? "● 有效" : repo.sourceStatus === "invalid" ? "● 失效" : "● 未知";
+      const row = make("tr");
+      row.append(
+        make("td", "", repo.fullName),
+        make("td", "", status),
+        make("td", "", `${Math.round((repo.sourceSurvivalRate || 0) * 100)}%`),
+        make("td", "", repo.sourceUptimeDays ?? 0),
+        make("td", "", `${repo.sourceValidChecks ?? 0}/${repo.sourceChecks ?? 0}`),
+        make("td", "", repo.sourceFailureReason || "—"));
+      tableFragment.append(row);
+    }
+    rows.append(tableFragment);
+    $("notify-enabled").checked = Boolean(notify.enabled);
+    $("notify-webhook").value = notify.webhookUrl || "";
+    $("notify-invalid").checked = notify.onInvalid !== false;
+    $("notify-recovered").checked = notify.onRecovered !== false;
+    $("notify-new").checked = Boolean(notify.onNew);
+    text("health-message", repos.length || trend.length ? "" : "尚无来源健康数据，完成一次发现后显示。");
   }
 
   function renderCheckerConnection() {
@@ -1321,7 +1404,24 @@ function startWorkspace() {
   }));
   $("manual-copy-close").addEventListener("click", () => { $("manual-copy-text").value = ""; $("manual-copy").hidden = true; });
 
-  $("logs-refresh").addEventListener("click", () => action($("logs-refresh"), loadLogs));
+    $("logs-refresh").addEventListener("click", () => action($("logs-refresh"), loadLogs));
+    $("health-refresh").addEventListener("click", () => action($("health-refresh"), loadHealth, "health-message"));
+    $("health-notify-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const settings = {
+        enabled: $("notify-enabled").checked,
+        webhookUrl: $("notify-webhook").value.trim(),
+        onInvalid: $("notify-invalid").checked,
+        onRecovered: $("notify-recovered").checked,
+        onNew: $("notify-new").checked
+      };
+      try {
+        await request("/api/notifications", { method: "PUT", body: settings });
+        text("notify-message", "通知设置已保存。");
+      } catch (error) {
+        text("notify-message", error.message);
+      }
+    });
   $("log-run").addEventListener("change", () => {
     logData = null;
     historySignature = "";

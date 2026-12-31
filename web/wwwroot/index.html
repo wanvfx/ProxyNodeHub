@@ -50,6 +50,7 @@
         <a href="#history" data-page="history"><span class="nav-index" aria-hidden="true">04</span>运行记录</a>
         <a href="#features" data-page="features"><span class="nav-index" aria-hidden="true">05</span>学习记录</a>
         <a href="#settings" data-page="settings"><span class="nav-index" aria-hidden="true">06</span>服务设置</a>
+        <a href="#health" data-page="health"><span class="nav-index" aria-hidden="true">07</span>源健康</a>
       </nav>
       <div class="sidebar-bottom"><p class="edition">DOCKER WEB EDITION</p><p>一个核心，两种工作方式。</p><button id="logout-button" class="button text-button" type="button">退出登录 <span aria-hidden="true">↗</span></button></div>
     </aside>
@@ -120,6 +121,26 @@
         <div class="section-heading logs-heading"><div><p class="eyebrow">SERVICE LOG</p><h2>发现日志</h2></div><div class="inline-actions"><label for="log-run">查看轮次<select id="log-run"><option value="">当前日志</option></select></label><button id="logs-refresh" class="button" type="button">读取日志</button><button id="logs-download" class="button" type="button">下载日志</button><button id="logs-clear" class="button" type="button">清空全部日志</button></div></div>
         <ol id="log-list" class="log-list"></ol><p id="logs-empty" class="inline-empty" hidden>服务尚未产生可显示的日志。</p>
         <div class="section-heading logs-heading"><div><p class="eyebrow">SEARCH MEMORY</p><h2>搜索记忆</h2></div><div class="inline-actions"><button id="search-history-refresh" class="button" type="button">读取搜索记忆</button><button id="search-history-clear" class="button" type="button">清空搜索记忆</button></div></div><p id="search-history-message" class="fine-print" role="status">探索时可跳过近期搜过的仓库；清空不会删除仓库、收藏或运行历史。</p><ol id="search-history-list" class="log-list"></ol>
+      </section>
+
+      <section id="health-panel" class="content-panel" aria-labelledby="health-heading" hidden>
+        <div class="section-heading"><div><p class="eyebrow">SOURCE HEALTH</p><h2 id="health-heading">来源健康仪表盘</h2></div><button id="health-refresh" class="button" type="button">重新读取</button></div>
+        <p class="section-intro">存活率来自每轮来源探测的累计结果；趋势为最近每轮的来源状态汇总。发现结束后，失效 / 恢复 / 新有效来源会按下方通知设置推送。</p>
+        <p id="health-message" class="fine-print" role="status">打开此页时读取来源健康。</p>
+        <dl id="health-summary" class="checker-stats"></dl>
+        <div class="section-heading logs-heading"><div><p class="eyebrow">TREND</p><h2>存活趋势</h2></div><span id="health-trend-note" class="muted"></span></div>
+        <div id="health-trend" class="health-trend"></div>
+        <p id="health-trend-empty" class="inline-empty" hidden>尚无趋势记录，完成一次发现后显示。</p>
+        <div class="table-scroll"><table class="data-table"><caption class="sr-only">各仓库来源健康</caption><thead><tr><th scope="col">仓库</th><th scope="col">状态</th><th scope="col">存活率</th><th scope="col">连续有效 · 天</th><th scope="col">检查次数</th><th scope="col">最近失败原因</th></tr></thead><tbody id="health-rows"></tbody></table></div>
+        <p id="health-empty" class="inline-empty" hidden>尚无来源健康数据，完成一次发现后显示。</p>
+        <div class="section-heading logs-heading"><div><p class="eyebrow">NOTIFICATIONS</p><h2>健康通知</h2></div></div>
+        <p class="fine-print">每轮发现结束后对比来源状态，失效 / 恢复 / 新有效来源会 POST 到 Webhook（JSON 含 text 与 events）。</p>
+        <form id="health-notify-form" class="settings-form">
+          <label class="checkbox-row" for="notify-enabled"><input id="notify-enabled" type="checkbox"><span>启用健康通知<small>关闭时不会发送任何请求。</small></span></label>
+          <label for="notify-webhook">Webhook 地址<input id="notify-webhook" type="url" placeholder="https://example.com/webhook" autocomplete="off"></label>
+          <div class="inline-actions"><label class="inline-check"><input id="notify-invalid" type="checkbox">来源失效</label><label class="inline-check"><input id="notify-recovered" type="checkbox">来源恢复</label><label class="inline-check"><input id="notify-new" type="checkbox">新有效来源</label></div>
+          <div class="form-footer"><button id="notify-save" class="button primary" type="submit">保存通知设置</button><p id="notify-message" role="status" class="muted"></p></div>
+        </form>
       </section>
 
       <section id="features-panel" class="content-panel" aria-labelledby="features-heading" hidden>
