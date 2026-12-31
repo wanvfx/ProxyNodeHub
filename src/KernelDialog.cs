@@ -331,10 +331,13 @@ public sealed class KernelDialog : Form
             var r = MessageBox.Show(this,
                 "该目录下还没有 subs-check.exe。\n\n选「是」仍使用此目录（下次安装会放这里），\n选「否」返回重新选择。",
                 "安装位置", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (r != DialogResult.OK) return;
+            if (!ShouldApplyMissingKernelDir(r)) return;
         }
         ApplyPath(p);
     }
+
+    /// <summary>「目录下还没有内核」提示框的确认判定：只有选「是」才采用该目录。</summary>
+    internal static bool ShouldApplyMissingKernelDir(DialogResult result) => result == DialogResult.Yes;
 
     private void SyncHint()
     {

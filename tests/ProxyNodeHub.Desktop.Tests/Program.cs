@@ -31,6 +31,11 @@ internal static class Program
         Check(MainForm.SourceHealthRank("valid") > MainForm.SourceHealthRank("unknown") &&
             MainForm.SourceHealthRank("unknown") > MainForm.SourceHealthRank("invalid"),
             "Desktop source health sort order");
+        Check(KernelDialog.ShouldApplyMissingKernelDir(DialogResult.Yes) &&
+            !KernelDialog.ShouldApplyMissingKernelDir(DialogResult.No) &&
+            !KernelDialog.ShouldApplyMissingKernelDir(DialogResult.OK) &&
+            !KernelDialog.ShouldApplyMissingKernelDir(DialogResult.Cancel),
+            "Kernel directory confirmation applies only when the user picks Yes");
         var gridRepo = new RepoInfo
         {
             FullName = "fixture/grid", Stars = 12, LastPush = DateTime.UtcNow.ToString("O"),
