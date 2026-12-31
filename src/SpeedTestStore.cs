@@ -168,12 +168,10 @@ public static class SpeedTestStore
         {
             Load();
             int changed = 0;
-            var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var r in rounds)
             {
                 if (string.IsNullOrEmpty(r.FullName)) continue;
-                touched.Add(r.FullName);
 
                 if (!_stats.TryGetValue(r.FullName, out var s))
                 {

@@ -97,9 +97,6 @@ public static class SpeedTestConfig
     /// <summary>顶层键名 — 顶格书写、非注释、以 : 结尾的行。</summary>
     private static readonly Regex KeyLine = new(@"^([A-Za-z][A-Za-z0-9_-]*):", RegexOptions.Compiled);
 
-    /// <summary>块的结束：下一个顶格且非注释、非空的行。</summary>
-    private static readonly Regex NextTopLevel = new(@"^(\S|$)", RegexOptions.Compiled);
-
     public static List<string> DiscoverKeys(string yaml)
     {
         var keys = new List<string>();
