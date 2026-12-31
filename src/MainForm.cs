@@ -2602,7 +2602,7 @@ public class MainForm : Form
     private void Log(string message)
     {
         if (IsDisposed) return;
-        var line = $"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}";
+        var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}";
 
         // 写入缓冲区（有锁保护，后台线程安全）
         lock (_logBuffer)

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 
 namespace ProxyNodeHub;
@@ -8,7 +10,10 @@ namespace ProxyNodeHub;
 /// </summary>
 public static class LogStore
 {
-    private static readonly string LogPath = Path.Combine(
+    /// <summary>测试用路径覆盖；为空时使用默认 AppData 路径。</summary>
+    internal static string? PathOverride;
+
+    private static string LogPath => PathOverride ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "ProxyNodeHub", "log.txt");
 
@@ -19,7 +24,7 @@ public static class LogStore
     /// <summary>日志保存天数（超过则自动清理）</summary>
     public static int SaveDays { get; set; } = 1;
 
-    /// <summary>加载日志（自动清理过期日志）</summary>
+    /// <summary>加载日志（按每行内容时间戳清理过期日志，避免持续写入导致文件无限增长）</summary>
     public static string Load()
     {
         lock (_gate)
@@ -28,18 +33,38 @@ public static class LogStore
             {
                 if (!File.Exists(LogPath)) return "";
 
-                // 自动清理过期日志
-                var lastWrite = File.GetLastWriteTime(LogPath);
-                if ((DateTime.Now - lastWrite).TotalDays > SaveDays)
+                var cutoff = DateTime.Now.AddDays(-Math.Max(1, SaveDays));
+                var lines = File.ReadAllLines(LogPath);
+                var kept = new List<string>(lines.Length);
+                foreach (var line in lines)
+                {
+                    // 旧格式（无日期）无法判断时间，按过期处理，避免永久残留
+                    if (TryParseTimestamp(line, out var at) && at >= cutoff)
+                        kept.Add(line);
+                }
+                if (kept.Count == 0)
                 {
                     File.Delete(LogPath);
                     return "";
                 }
-
-                return File.ReadAllText(LogPath);
+                var text = string.Join(Environment.NewLine, kept) + Environment.NewLine;
+                if (kept.Count != lines.Length)
+                    File.WriteAllText(LogPath, text);
+                return text;
             }
             catch { return ""; }
         }
+    }
+
+    /// <summary>解析行首时间戳 [yyyy-MM-dd HH:mm:ss]。</summary>
+    internal static bool TryParseTimestamp(string line, out DateTime at)
+    {
+        at = default;
+        if (line.Length < 22 || line[0] != '[') return false;
+        var end = line.IndexOf(']');
+        if (end < 0) return false;
+        return DateTime.TryParseExact(line[1..end], "yyyy-MM-dd HH:mm:ss",
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out at);
     }
 
     /// <summary>追加日志到文件</summary>

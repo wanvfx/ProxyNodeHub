@@ -55,6 +55,7 @@ internal static class Program
         Check(MainForm.HealthText(new RepoInfo { SourceStatus = "invalid" }) == "● 失效" &&
             MainForm.HealthText(new RepoInfo { SourceStatus = "unknown" }) == "● 未知",
             "Desktop source health text mapping");
+        CheckLogStoreCleanup(root);
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally
@@ -84,6 +85,37 @@ internal static class Program
             "Unknown keys and comments survive session generation");
         Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
             "Managed string list replacement");
+    }
+
+    private static void CheckLogStoreCleanup(string root)
+    {
+        var path = Path.Combine(root, "log-cleanup.txt");
+        LogStore.PathOverride = path;
+        try
+        {
+            var old = DateTime.Now.AddDays(-5).ToString("yyyy-MM-dd HH:mm:ss");
+            var recent = DateTime.Now.AddMinutes(-1).ToString("yyyy-MM-dd HH:mm:ss");
+            File.WriteAllText(path,
+                $"[{old}] old line{Environment.NewLine}" +
+                $"[{recent}] recent line{Environment.NewLine}" +
+                $"[12:34:56] legacy line without date{Environment.NewLine}");
+            LogStore.SaveDays = 1;
+            var loaded = LogStore.Load();
+            Check(loaded.Contains("recent line") && !loaded.Contains("old line") &&
+                !loaded.Contains("legacy line without date"),
+                "Log cleanup drops expired and undated lines by content timestamp");
+            var rewritten = File.ReadAllText(path);
+            Check(rewritten.Contains("recent line") && !rewritten.Contains("old line"),
+                "Log cleanup rewrites the log file without expired lines");
+            Check(!LogStore.TryParseTimestamp("[12:34:56] no date", out _) &&
+                LogStore.TryParseTimestamp($"[{recent}] ok", out _),
+                "Log timestamp parser requires the full date prefix");
+        }
+        finally
+        {
+            LogStore.PathOverride = null;
+            LogStore.SaveDays = 1;
+        }
     }
 
     private static async Task CheckRunnerSessionAndHistory()
