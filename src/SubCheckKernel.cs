@@ -427,11 +427,28 @@ public static class SubCheckKernel
     public static bool Rollback()
     {
         var bak = SpeedTestConfig.KernelPath + ".bak";
+        var previous = SpeedTestConfig.KernelPath + ".rollback";
         try
         {
             if (!File.Exists(bak)) return false;
-            if (File.Exists(SpeedTestConfig.KernelPath)) File.Delete(SpeedTestConfig.KernelPath);
-            File.Move(bak, SpeedTestConfig.KernelPath);
+            var hadCurrent = File.Exists(SpeedTestConfig.KernelPath);
+            if (hadCurrent)
+            {
+                if (File.Exists(previous)) File.Delete(previous);
+                File.Move(SpeedTestConfig.KernelPath, previous);
+            }
+            try
+            {
+                File.Move(bak, SpeedTestConfig.KernelPath);
+            }
+            catch
+            {
+                // 还原备份失败时把当前内核移回去，避免新旧双丢。
+                if (hadCurrent && File.Exists(previous) && !File.Exists(SpeedTestConfig.KernelPath))
+                    File.Move(previous, SpeedTestConfig.KernelPath);
+                return false;
+            }
+            SafeDelete(previous);
             return true;
         }
         catch { return false; }

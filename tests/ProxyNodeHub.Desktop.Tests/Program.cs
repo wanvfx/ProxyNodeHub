@@ -58,6 +58,7 @@ internal static class Program
         CheckLogStoreCleanup(root);
         CheckSearchHistoryConcurrency(root);
         CheckSpeedTestStoreConcurrency(root);
+        CheckKernelRollback(root);
             Console.WriteLine("Desktop regression checks passed.");
         }
         finally
@@ -87,6 +88,37 @@ internal static class Program
             "Unknown keys and comments survive session generation");
         Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
             "Managed string list replacement");
+    }
+
+    private static void CheckKernelRollback(string root)
+    {
+        var previous = SpeedTestConfig.KernelPathOverride;
+        var dir = Path.Combine(root, "rollback");
+        Directory.CreateDirectory(dir);
+        var kernel = Path.Combine(dir, "subs-check.exe");
+        var bak = kernel + ".bak";
+        var previousCopy = kernel + ".rollback";
+        try
+        {
+            SpeedTestConfig.KernelPathOverride = kernel;
+            File.WriteAllText(kernel, "current-kernel");
+            File.WriteAllText(bak, "backup-kernel");
+            Check(SubCheckKernel.Rollback(), "Kernel rollback succeeds when a backup exists");
+            Check(File.ReadAllText(kernel) == "backup-kernel" && !File.Exists(bak) && !File.Exists(previousCopy),
+                "Kernel rollback restores backup and cleans temporary copy");
+
+            // 还原失败场景：目标位置被目录占用，Rollback 应返回 false 且不丢备份
+            File.Delete(kernel);
+            Directory.CreateDirectory(kernel);
+            File.WriteAllText(bak, "backup-kernel-2");
+            Check(!SubCheckKernel.Rollback() && File.Exists(bak) && File.ReadAllText(bak) == "backup-kernel-2",
+                "Kernel rollback failure keeps the backup intact");
+            Directory.Delete(kernel);
+        }
+        finally
+        {
+            SpeedTestConfig.KernelPathOverride = previous;
+        }
     }
 
     private static void CheckSpeedTestStoreConcurrency(string root)
