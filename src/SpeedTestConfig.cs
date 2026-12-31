@@ -128,7 +128,8 @@ public static class SpeedTestConfig
         int end = start + 1;
         for (; end < lines.Length; end++)
         {
-            if (Regex.IsMatch(lines[end], @"^\S")) break;   // 顶格 → 新键
+            // 顶格的非注释行才是新键；顶格注释仍属于当前块。
+            if (Regex.IsMatch(lines[end], @"^\S") && !lines[end].TrimStart().StartsWith("#")) break;
             sb.Append(lines[end]).Append('\n');
         }
         return string.Concat(lines[start], "\n", sb.ToString());

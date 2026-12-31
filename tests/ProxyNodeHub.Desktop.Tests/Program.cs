@@ -114,6 +114,11 @@ internal static class Program
             "Unknown keys and comments survive session generation");
         Check(updated.Contains("https://example.test/a") && updated.Contains("https://example.test/b"),
             "Managed string list replacement");
+        var withComment = "concurrent: 20\n# top-level comment\nfilter: custom\n";
+        var commentBlock = SpeedTestConfig.GetBlock(withComment, "concurrent");
+        Check(commentBlock != null && commentBlock.Contains("# top-level comment") &&
+            !commentBlock.Contains("filter: custom"),
+            "GetBlock keeps top-level comment lines inside the block");
     }
 
     private static void CheckSettingsErrorObservability(string root)
