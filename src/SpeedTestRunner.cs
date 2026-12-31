@@ -72,8 +72,24 @@ public class SpeedTestNode
     public List<NodeDetail> Details { get; set; } = new();
 
     public bool Passed => Speed > 0;
-    /// <summary>节点质量分 0-100（速度 70% + 媒体解锁 20% + 存活 10%）。</summary>
-    public int QualityScore => NodeQuality.Score(Speed, Media.Count(m => !string.IsNullOrWhiteSpace(m.Tag)), Passed);
+    /// <summary>节点延迟（毫秒），从 Details 中延迟/latency 字段解析；未知为 0。</summary>
+    public int LatencyMs
+    {
+        get
+        {
+            foreach (var d in Details)
+            {
+                if (!(d.K.Contains("延迟", StringComparison.Ordinal) ||
+                      d.K.Contains("latency", StringComparison.OrdinalIgnoreCase) ||
+                      d.K.Contains("delay", StringComparison.OrdinalIgnoreCase))) continue;
+                var digits = new string(d.V.Where(char.IsDigit).ToArray());
+                if (int.TryParse(digits, out var ms) && ms > 0) return ms;
+            }
+            return 0;
+        }
+    }
+    /// <summary>节点质量分 0-100（速度 70% + 媒体解锁 20% + 存活 10%；有延迟/稳定性数据时按扩展权重计算）。</summary>
+    public int QualityScore => NodeQuality.Score(Speed, Media.Count(m => !string.IsNullOrWhiteSpace(m.Tag)), Passed, LatencyMs);
 
     /// <summary>欺诈分（0-100），从 IpRisk 文本解析。</summary>
     public int? FraudScore => IpIntel.ParseFraudScore(IpRisk);

@@ -73,6 +73,13 @@ internal static class Program
         };
         Check(qualityNode.QualityScore == 52 && new SpeedTestNode().QualityScore == 0,
             "SpeedTestNode exposes node quality score");
+        var latencyNode = new SpeedTestNode
+        {
+            Name = "latency", Speed = 2048,
+            Details = [new NodeDetail { K = "延迟", V = "150ms" }]
+        };
+        Check(latencyNode.LatencyMs == 150 && latencyNode.QualityScore == 53,
+            "SpeedTestNode parses latency and applies extended quality score");
         var intelNode = new SpeedTestNode { IpRisk = "IP 风险 23%", IpOrg = "Chinanet Jiangsu" };
         Check(intelNode.FraudScore == 23 && intelNode.IpCategory == IpCategory.Residential &&
             intelNode.IpIntelLabel.Contains("家宽") && intelNode.IpIntelLabel.Contains("欺诈分 23"),

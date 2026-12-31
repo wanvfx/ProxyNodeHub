@@ -492,6 +492,12 @@ try
         NodeQuality.Score(4096, 3, true) == 100 &&
         NodeQuality.Score(2048, 0, true) == 45,
         "Node quality score weights speed, media unlock and liveness");
+    Check(NodeQuality.Score(2048, 0, true, latencyMs: 200) == 53 &&
+        NodeQuality.Score(2048, 0, true, stability: 1.0) == 53 &&
+        NodeQuality.Score(4096, 3, true, latencyMs: 100, stability: 1.0) == 100 &&
+        NodeQuality.Score(2048, 0, true, latencyMs: 2000) == 42 &&
+        NodeQuality.Score(2048, 0, true, latencyMs: 1100) == 47,
+        "Node quality score supports latency and stability dimensions");
     Check(IpIntel.ParseFraudScore("IP 风险 23%") == 23 && IpIntel.ParseFraudScore("7%") == 7 &&
         IpIntel.ParseFraudScore("无") is null && IpIntel.ParseFraudScore("150%") == 100 &&
         IpIntel.ClassifyOrg("China Telecom") == IpCategory.Residential &&
