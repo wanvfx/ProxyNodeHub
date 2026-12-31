@@ -29,6 +29,7 @@ public static class DiscoveryEngine
     public static int SearchPageLimit(string preset) => preset == "extended" ? 2 : 1;
 
     public static List<GitHubRepo> SelectCandidates(IEnumerable<GitHubRepo> repositories, int count) =>
+        // 搜索阶段按候选优先级（含星数）排序，只决定分析顺序；最终活跃度评分见 GitHubAnalyzer.CalculateScore。
         repositories.OrderByDescending(GitHubAnalyzer.CandidatePriority)
             .ThenByDescending(r => r.Stars)
             .ThenBy(r => r.FullName, StringComparer.Ordinal)

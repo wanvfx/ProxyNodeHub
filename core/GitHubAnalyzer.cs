@@ -40,6 +40,10 @@ public static class GitHubAnalyzer
         => DateTime.TryParse(r.PushedAt, null, GitHubDateStyles, out var pushed)
            && Math.Max(0, (DateTime.UtcNow - pushed).Days) > 60;
 
+    /// <summary>
+    /// 搜索阶段的候选排序（只决定先分析哪些仓库，不是活跃度评分）。
+    /// 星数越高越优先覆盖；分析完成后的 <see cref="CalculateScore"/> 则对高星做隐蔽度扣分（越冷门越不易被封）。
+    /// </summary>
     public static int CandidatePriority(GitHubRepo repo)
     {
         var text = $"{repo.FullName} {repo.Description}".ToLowerInvariant();
@@ -142,7 +146,8 @@ public static class GitHubAnalyzer
 
     /// <summary>评分解释文本（用于悬浮提示）。</summary>
     public static string ExplainScoreText(RepoInfo r) =>
-        string.Join(" · ", ExplainScore(r).Select(p => $"{p.Label} {p.Points:+#;-#;0}")) + $" = {CalculateScore(r)}";
+        string.Join(" · ", ExplainScore(r).Select(p => $"{p.Label} {p.Points:+#;-#;0}")) + $" = {CalculateScore(r)}" +
+        "（说明：候选优先级看星数决定先分析谁；活跃度评分对高星做隐蔽度扣分，越冷门越不易被封）";
 
     public static string RelativeTime(string? iso)
     {

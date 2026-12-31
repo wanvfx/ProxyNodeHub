@@ -575,6 +575,20 @@ try
             "ExplainScoreText includes labelled breakdown and total");
     }
     {
+        var lowStarCandidate = new GitHubRepo { FullName = "a/b", Description = "v2ray nodes", Stars = 10, PushedAt = DateTime.UtcNow.ToString("O") };
+        var highStarCandidate = new GitHubRepo { FullName = "a/b", Description = "v2ray nodes", Stars = 10000, PushedAt = DateTime.UtcNow.ToString("O") };
+        Check(GitHubAnalyzer.CandidatePriority(highStarCandidate) > GitHubAnalyzer.CandidatePriority(lowStarCandidate),
+            "CandidatePriority prefers popular repos for search-stage ordering");
+        var lowStarRepo = new RepoInfo { CommitsLast7Days = 9, DistinctActiveDays = 6, DaysInactive = 0, ProcessingType = "自动处理", TotalNodes = 100, Stars = 10 };
+        lowStarRepo.Links.Add(new SubscriptionLink { Name = "sub", Url = "https://example.test/sub", NodeCount = 5 });
+        var highStarRepo = new RepoInfo { CommitsLast7Days = 9, DistinctActiveDays = 6, DaysInactive = 0, ProcessingType = "自动处理", TotalNodes = 100, Stars = 10000 };
+        highStarRepo.Links.Add(new SubscriptionLink { Name = "sub", Url = "https://example.test/sub", NodeCount = 5 });
+        Check(GitHubAnalyzer.CalculateScore(lowStarRepo) > GitHubAnalyzer.CalculateScore(highStarRepo),
+            "Activity score penalizes high-star repos for visibility");
+        Check(GitHubAnalyzer.ExplainScoreText(lowStarRepo).Contains("候选优先级"),
+            "Score explanation clarifies candidate priority vs activity score");
+    }
+    {
         var resetError = new HttpRequestException("GitHub API HTTP 403.");
         resetError.Data["RateLimitReset"] = DateTimeOffset.UtcNow.AddMinutes(7);
         Check(GitHubService.DescribeException(resetError).Contains("分钟后重置"),
