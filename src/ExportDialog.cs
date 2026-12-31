@@ -94,7 +94,7 @@ public class ExportDialog : Form
             BackColor = Theme.PaperDeep,
             ForeColor = Theme.Ink
         };
-        _cmbFormat.Items.AddRange(["Base64 订阅", "sing-box JSON"]);
+        _cmbFormat.Items.AddRange(["Base64 订阅", "sing-box JSON", "Clash YAML"]);
         _cmbFormat.SelectedIndex = 0;
 
         LayoutBottomButtons(btnClose, btnExport);
@@ -212,6 +212,13 @@ public class ExportDialog : Form
                 _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
                             $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
                             $"# 直接复制下方 sing-box JSON 到客户端:\n\n{json}";
+            }
+            else if (_cmbFormat.SelectedIndex == 2)
+            {
+                var yaml = ClashYamlWriter.Build(plain.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+                _txt.Text = $"# 合并订阅 · {validLinks.Count} 个来源 · 原始 {total} 节点 → 去重后 {unique} 个\n" +
+                            $"# 生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
+                            $"# 直接复制下方 Clash YAML 到客户端 (Clash / mihomo):\n\n{yaml}";
             }
             else
             {

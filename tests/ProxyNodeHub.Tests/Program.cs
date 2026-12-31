@@ -470,6 +470,23 @@ try
         Check(outbounds[3].GetProperty("type").GetString() == "hysteria2" &&
             outbounds[3].GetProperty("password").GetString() == "pw",
             "sing-box writer emits hysteria2");
+        var clashYaml = ClashYamlWriter.Build(sampleUris);
+        Check(clashYaml.StartsWith("proxies:\n", StringComparison.Ordinal) &&
+            clashYaml.Contains("name: \"vless-node\"") && clashYaml.Contains("type: vless") &&
+            clashYaml.Contains("server: \"vless.example\"") && clashYaml.Contains("port: 443") &&
+            clashYaml.Contains("uuid: \"11111111-1111-1111-1111-111111111111\"") &&
+            clashYaml.Contains("network: ws") && clashYaml.Contains("path: \"/ws\"") &&
+            clashYaml.Contains("tls: true") && clashYaml.Contains("servername: \"vless.example\""),
+            "Clash YAML writer emits vless with tls and ws transport");
+        Check(clashYaml.Contains("name: \"trojan-node\"") && clashYaml.Contains("type: trojan") &&
+            clashYaml.Contains("password: \"secret\"") && clashYaml.Contains("sni: \"trojan.example\""),
+            "Clash YAML writer emits trojan password and sni");
+        Check(clashYaml.Contains("name: \"ss-node\"") && clashYaml.Contains("type: ss") &&
+            clashYaml.Contains("cipher: \"aes-256-gcm\"") && clashYaml.Contains("password: \"pass\""),
+            "Clash YAML writer emits shadowsocks cipher and password");
+        Check(clashYaml.Contains("name: \"hy2-node\"") && clashYaml.Contains("type: hysteria2") &&
+            clashYaml.Contains("password: \"pw\"") && !clashYaml.Contains("not-a-node-uri"),
+            "Clash YAML writer emits hysteria2 and skips invalid URIs");
     }
     Check(NodeQuality.Score(0, 0, false) == 0 &&
         NodeQuality.Score(4096, 3, true) == 100 &&
