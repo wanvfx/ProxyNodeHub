@@ -135,8 +135,10 @@ public static class DiscoveryEngine
             }
         }
 
-        var sourceValid = subscriptionsSucceeded && repo.Links.Count > 0;
-        var sourceInvalid = subscriptionsSucceeded && repo.Links.Count == 0;
+        // 「有效」必须至少有一个已验证到节点的链接；只有链接但 NodeCount<=0 不算有效。
+        var hasValidNode = repo.Links.Any(l => l.NodeCount > 0);
+        var sourceValid = subscriptionsSucceeded && hasValidNode;
+        var sourceInvalid = subscriptionsSucceeded && !hasValidNode;
         repo.SourceStatus = sourceValid ? "valid" : sourceInvalid ? "invalid" : "unknown";
         if (sourceValid)
         {

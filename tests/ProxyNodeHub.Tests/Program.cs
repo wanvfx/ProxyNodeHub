@@ -348,6 +348,16 @@ try
     Check(analyzed.SourceStatus == "valid" && analyzed.LastSourceSuccessAt is not null &&
         analyzed.SourceConsecutiveFailures == 0,
         "Shared analysis records valid source health for desktop and Web");
+    using var emptyNodes = new GitHubService(restrictPublicSources: true,
+        apiHandler: new StubHandler((request, _) => Reply(request.RequestUri!.AbsolutePath.EndsWith("/commits")
+            ? "[]" : "{\"tree\":[]}")),
+        rawHandler: new StubHandler((_, _) => Reply("this is not a subscription file, no proxy nodes here at all")));
+    var emptyRepo = new RepoInfo { FullName = "Pawdroid/Free-servers", Branch = "main" };
+    var emptyOutcome = await DiscoveryEngine.AnalyzeAsync(emptyNodes, emptyRepo, default);
+    Check(emptyOutcome.CommitsSucceeded && emptyOutcome.SubscriptionsSucceeded &&
+        emptyRepo.Links.Count > 0 && emptyRepo.Links.All(l => l.NodeCount <= 0) &&
+        emptyRepo.SourceStatus == "invalid",
+        "Source is invalid when links exist but none has a verified node");
     Check(DiscoveryEngine.Queries().Length == 8 && DiscoveryEngine.Queries(extended: true).Length == 16,
         "Shared and extended search query presets");
     Check(DiscoveryEngine.Queries(7, "protocol").Length == 8 &&
