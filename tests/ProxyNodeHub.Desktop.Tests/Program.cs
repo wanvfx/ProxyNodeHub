@@ -73,6 +73,13 @@ internal static class Program
         };
         Check(qualityNode.QualityScore == 52 && new SpeedTestNode().QualityScore == 0,
             "SpeedTestNode exposes node quality score");
+        var intelNode = new SpeedTestNode { IpRisk = "IP 风险 23%", IpOrg = "Chinanet Jiangsu" };
+        Check(intelNode.FraudScore == 23 && intelNode.IpCategory == IpCategory.Residential &&
+            intelNode.IpIntelLabel.Contains("家宽") && intelNode.IpIntelLabel.Contains("欺诈分 23"),
+            "SpeedTestNode exposes residential classification and fraud score");
+        var detailNode = new SpeedTestNode { Details = [new NodeDetail { K = "ASN", V = "AS14061 DigitalOcean" }] };
+        Check(detailNode.IpCategory == IpCategory.Datacenter,
+            "SpeedTestNode classifies datacenter from details org");
         CheckLogStoreCleanup(root);
         CheckSearchHistoryConcurrency(root);
         CheckSpeedTestStoreConcurrency(root);

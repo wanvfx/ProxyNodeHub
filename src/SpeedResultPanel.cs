@@ -290,7 +290,7 @@ public sealed class SpeedResultPanel : UserControl
                     Text = $"{n.Type} · {n.Server}:{n.Port}" +
                            (n.Tls ? " · tls" : "") + (n.Udp ? " · udp" : "") +
                            (string.IsNullOrEmpty(n.Country) ? "" : $" · {n.Country}") +
-                           (string.IsNullOrEmpty(n.IpRisk) ? "" : $" · {n.IpRisk}") +
+                           (string.IsNullOrEmpty(n.IpIntelLabel) ? "" : $" · {n.IpIntelLabel}") +
                            $" · 质量 {n.QualityScore}",
                     Font = Fonts.Mono8, ForeColor = Theme.InkMid,
                     AutoSize = false, Dock = DockStyle.Fill, Margin = new Padding(0, 1, 0, 0),

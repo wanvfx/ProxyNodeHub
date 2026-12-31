@@ -65,6 +65,8 @@ public class SpeedTestNode
     public string? Country { get; set; }
     public string? Ip { get; set; }
     public string? IpRisk { get; set; }
+    /// <summary>IP 归属组织（ASN / ISP），由 subs-check 返回或从详情中提取。</summary>
+    public string? IpOrg { get; set; }
     public List<MediaTag> Media { get; set; } = new();
     public string? SubTag { get; set; }
     public List<NodeDetail> Details { get; set; } = new();
@@ -72,6 +74,39 @@ public class SpeedTestNode
     public bool Passed => Speed > 0;
     /// <summary>节点质量分 0-100（速度 70% + 媒体解锁 20% + 存活 10%）。</summary>
     public int QualityScore => NodeQuality.Score(Speed, Media.Count(m => !string.IsNullOrWhiteSpace(m.Tag)), Passed);
+
+    /// <summary>欺诈分（0-100），从 IpRisk 文本解析。</summary>
+    public int? FraudScore => IpIntel.ParseFraudScore(IpRisk);
+
+    /// <summary>家宽 / 机房判定：优先用 IpOrg，缺失时从详情里找组织/ASN 字段。</summary>
+    public IpCategory IpCategory
+    {
+        get
+        {
+            var org = IpOrg;
+            if (string.IsNullOrWhiteSpace(org))
+                org = Details.FirstOrDefault(d =>
+                    d.K.Contains("org", StringComparison.OrdinalIgnoreCase) ||
+                    d.K.Contains("asn", StringComparison.OrdinalIgnoreCase) ||
+                    d.K.Contains("isp", StringComparison.OrdinalIgnoreCase) ||
+                    d.K.Contains("组织", StringComparison.Ordinal) ||
+                    d.K.Contains("归属", StringComparison.Ordinal))?.V;
+            return IpIntel.ClassifyOrg(org);
+        }
+    }
+
+    /// <summary>家宽 / 欺诈分的展示文本（供节点列表拼接）。</summary>
+    public string IpIntelLabel
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (IpCategory != IpCategory.Unknown) parts.Add(IpIntel.CategoryText(IpCategory));
+            if (FraudScore is int score) parts.Add($"欺诈分 {score}（{IpIntel.FraudLevel(score)}）");
+            else if (!string.IsNullOrEmpty(IpRisk)) parts.Add(IpRisk);
+            return string.Join(" · ", parts);
+        }
+    }
 
     public string TlsUdpLabel =>
         (Tls ? "tls" : Network is "ws" or "h2" or "grpc" ? Network : "tcp")
