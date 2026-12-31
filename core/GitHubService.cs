@@ -36,7 +36,9 @@ public class GitHubService : IDisposable
     private readonly bool restrictPublicSources;
     private int failedDownloads;
     public int FailedDownloads => Volatile.Read(ref failedDownloads);
-    public int? RateLimitRemaining { get; private set; }
+    private int rateLimitRemaining = -1;
+    /// <summary>最近一次响应头中的 X-RateLimit-Remaining；-1 表示未知。</summary>
+    public int? RateLimitRemaining => Volatile.Read(ref rateLimitRemaining) is var value && value >= 0 ? value : null;
     internal static TimeSpan DownloadCacheTtl { get; set; } = TimeSpan.FromMinutes(2);
     private readonly ConcurrentDictionary<string, CacheEntry> downloadCache = new(StringComparer.Ordinal);
     private sealed record CacheEntry(string Content, string? ETag, DateTimeOffset CachedAt);
@@ -210,7 +212,7 @@ public class GitHubService : IDisposable
     {
         if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) &&
             int.TryParse(remaining.FirstOrDefault(), out var count))
-            RateLimitRemaining = count;
+        Volatile.Write(ref rateLimitRemaining, count);
         if (response.IsSuccessStatusCode) return;
         var error = new HttpRequestException($"GitHub API HTTP {(int)response.StatusCode}.", null, response.StatusCode);
         if (response.Headers.RetryAfter is { } retry)
