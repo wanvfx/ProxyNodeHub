@@ -280,7 +280,7 @@ public sealed class DiscoveryWorker(StateStore store, FeatureLibrary features, C
         foreach (var query in queries)
         {
             ct.ThrowIfCancellationRequested();
-            if (github.RateLimitRemaining <= 2)
+            if (github.RateLimitRemaining is int rateLimitLeft && rateLimitLeft <= 2)
             {
                 log("GitHub 搜索配额余量不足，搜索提前停止。");
                 rateLimitStops++;
